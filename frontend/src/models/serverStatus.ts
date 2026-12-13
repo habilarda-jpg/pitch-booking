@@ -40,7 +40,8 @@ export function wakeServers(): void {
   fetch(`${API_URL}/health`)
     .catch(() => undefined)
     .finally(done);
-  if (PAYMENT_URL) {
-    fetch(`${PAYMENT_URL}/health`, { mode: "no-cors" }).catch(() => undefined);
-  }
+  const paymentDone = trackRequest();
+  fetch(`${PAYMENT_URL}/health`)
+    .catch(() => undefined)
+    .finally(paymentDone);
 }

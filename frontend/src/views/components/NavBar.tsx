@@ -1,9 +1,12 @@
 import { useAuth } from "../../controllers/useAuth";
+import { useWallet } from "../../controllers/useWallet";
+import { formatPrice } from "../format";
 import { currentHash, links, type Route } from "../../controllers/useRoute";
 import { Logo } from "./Logo";
 
 export function NavBar({ route }: { route: Route }) {
   const auth = useAuth();
+  const wallet = useWallet();
   const current = (active: boolean) => (active ? "page" : undefined);
 
   return (
@@ -34,6 +37,17 @@ export function NavBar({ route }: { route: Route }) {
             <li>
               <a className="nav__link" href={links.myPitches} aria-current={current(route.name === "myPitches")}>
                 My pitches
+              </a>
+            </li>
+            <li>
+              <a className="nav__link" href={links.wallet()} aria-current={current(route.name === "wallet")}>
+                Wallet
+                {auth.signedIn && wallet.balance !== null && (
+                  <span className="nav__balance">
+                    <span className="visually-hidden">, balance </span>
+                    {formatPrice(wallet.balance)}
+                  </span>
+                )}
               </a>
             </li>
           </ul>

@@ -33,6 +33,42 @@ export interface NewReservation {
   hours: number;
 }
 
+export type LedgerEntryType = "TOP_UP" | "PAYMENT" | "REFUND";
+
+export interface SavedCard {
+  card_id: string;
+  brand: string;
+  last4: string;
+  masked: string;
+  expiry_month: number;
+  expiry_year: number;
+}
+
+export interface NewCard {
+  card_number: string;
+  holder_name: string;
+  expiry_month: number;
+  expiry_year: number;
+}
+
+export interface LedgerEntry {
+  entry_id: string;
+  type: LedgerEntryType;
+  amount_kurus: number;
+  signed_amount_kurus: number;
+  reference: string;
+  created_at: string;
+}
+
+export interface Receipt extends LedgerEntry {
+  balance_kurus: number;
+}
+
+export interface Wallet {
+  balance_kurus: number;
+  entries: LedgerEntry[];
+}
+
 export interface NewPitch {
   name: string;
   hourly_price: string;

@@ -1,10 +1,13 @@
-import { DECLINED_CARD, TEST_CARD, useReservationActions } from "../../controllers/useReservationActions";
+import { useReservationActions } from "../../controllers/useReservationActions";
+import { links } from "../../controllers/useRoute";
+import { useWallet } from "../../controllers/useWallet";
 import type { Reservation } from "../../models/types";
 import { dateParts, formatPrice, formatTime, plural } from "../format";
 import { Alert, Spinner } from "./Feedback";
 import { HoldTimer } from "./HoldTimer";
 import { PaymentUnavailable } from "./PaymentUnavailable";
 import { StatusBadge } from "./StatusBadge";
+import { TopUpPanel } from "./TopUpForm";
 
 interface ReservationTicketProps {
   reservation: Reservation;
@@ -14,6 +17,7 @@ interface ReservationTicketProps {
 
 export function ReservationTicket({ reservation, pitchName, onChange }: ReservationTicketProps) {
   const actions = useReservationActions(reservation, onChange);
+  const wallet = useWallet();
   const id = reservation.id;
   const date = dateParts(reservation.start);
   const status = reservation.status.toLowerCase();
@@ -69,42 +73,68 @@ export function ReservationTicket({ reservation, pitchName, onChange }: Reservat
             message={actions.paymentUnavailable}
             expiresAt={reservation.expires_at}
             retrying={actions.busy === "pay"}
-            onRetry={actions.retryPayment}
+            onRetry={actions.pay}
           />
         )}
 
-        {actions.canPay && !actions.paymentUnavailable && (
-          <form className="pay-form" onSubmit={actions.pay}>
-            <div className="field pay-form__field">
-              <label htmlFor={`card-${id}`}>Card number</label>
-              <input
-                id={`card-${id}`}
-                inputMode="numeric"
-                autoComplete="cc-number"
-                placeholder={TEST_CARD}
-                required
-                value={actions.cardNumber}
-                onChange={(e) => actions.setCardNumber(e.target.value)}
-                aria-describedby={`card-${id}-hint`}
-              />
-              <p className="hint" id={`card-${id}-hint`}>
-                Simulated payment. <span className="mono">{TEST_CARD}</span> is approved,{" "}
-                <span className="mono">{DECLINED_CARD}</span> is declined.{" "}
-                <button type="button" className="link-btn" onClick={actions.fillTestCard}>
-                  Use test card
+        {actions.canPay && actions.toppedUp && (
+          <Alert kind="success" title="Balance topped up">
+            Press <strong>Pay {formatPrice(reservation.price)} now</strong> to confirm the reservation.
+          </Alert>
+        )}
+
+        {actions.canPay && actions.shortfall && !actions.toppedUp && (
+          <div className="shortfall" role="alert">
+            <p className="shortfall__title">Not enough balance</p>
+            <p>
+              Your balance is <strong>{formatPrice(actions.shortfall.balance)}</strong>, this booking costs{" "}
+              <strong>{formatPrice(actions.shortfall.required)}</strong>. Nothing was charged and the slot is still held
+              until <strong>{formatTime(reservation.expires_at)}</strong>.
+            </p>
+            {!actions.toppingUp && (
+              <button type="button" className="btn btn--dark" onClick={actions.openTopUp}>
+                Top up {formatPrice(actions.missingAmount ?? 0)}
+              </button>
+            )}
+            {actions.toppingUp && (
+              <div className="shortfall__topup">
+                <TopUpPanel
+                  initialAmount={actions.missingAmount}
+                  idPrefix={`res-${id}-topup`}
+                  onTopUp={actions.afterTopUp}
+                />
+                <button type="button" className="btn btn--ghost btn--small" onClick={actions.closeTopUp}>
+                  Not now
                 </button>
-              </p>
-            </div>
-            <button type="submit" className="btn btn--primary" disabled={actions.busy !== null}>
+              </div>
+            )}
+          </div>
+        )}
+
+        {actions.canPay && !actions.paymentUnavailable && (
+          <div className="pay-row">
+            <p className="hint">
+              {wallet.balance !== null ? (
+                <>
+                  Your balance: <strong>{formatPrice(wallet.balance)}</strong>
+                </>
+              ) : (
+                "Paid from your wallet balance."
+              )}{" "}
+              · <a href={links.wallet()}>Wallet</a>
+            </p>
+            <button type="button" className="btn btn--primary" onClick={actions.pay} disabled={actions.busy !== null}>
               {actions.busy === "pay" ? (
                 <>
                   <Spinner /> Paying…
                 </>
+              ) : actions.toppedUp ? (
+                `Pay ${formatPrice(reservation.price)} now`
               ) : (
-                `Pay ${formatPrice(reservation.price)}`
+                `Pay ${formatPrice(reservation.price)} from balance`
               )}
             </button>
-          </form>
+          </div>
         )}
 
         {actions.canCancel && !actions.confirmingCancel && (

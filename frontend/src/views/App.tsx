@@ -9,6 +9,7 @@ import { WakeBanner } from "./components/WakeBanner";
 import { LoginPage } from "./pages/LoginPage";
 import { MyPitchesPage } from "./pages/MyPitchesPage";
 import { MyReservationsPage } from "./pages/MyReservationsPage";
+import { WalletPage } from "./pages/WalletPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PitchDetailPage } from "./pages/PitchDetailPage";
 import { PitchListPage } from "./pages/PitchListPage";
@@ -58,6 +59,12 @@ function Page({ route }: { route: Route }) {
       return (
         <SignedIn>
           <MyPitchesPage />
+        </SignedIn>
+      );
+    case "wallet":
+      return (
+        <SignedIn>
+          <WalletPage key={route.topUp ?? "wallet"} topUp={route.topUp} />
         </SignedIn>
       );
     case "login":

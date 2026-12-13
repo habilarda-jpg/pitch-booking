@@ -5,6 +5,7 @@ export type Route =
   | { name: "pitch"; pitchId: number }
   | { name: "reservations" }
   | { name: "myPitches" }
+  | { name: "wallet"; topUp: number | null }
   | { name: "login"; next: string | null }
   | { name: "notFound" };
 
@@ -13,6 +14,7 @@ export const links = {
   pitch: (pitchId: number) => `#/pitches/${pitchId}`,
   reservations: "#/reservations",
   myPitches: "#/my-pitches",
+  wallet: (topUp?: number) => (topUp ? `#/wallet?topup=${topUp}` : "#/wallet"),
   login: (next?: string) => (next ? `#/login?next=${encodeURIComponent(next)}` : "#/login"),
 };
 
@@ -34,6 +36,10 @@ export function parseHash(hash: string): Route {
   }
   if (path === "/my-pitches") {
     return { name: "myPitches" };
+  }
+  if (path === "/wallet") {
+    const amount = Number(new URLSearchParams(query).get("topup"));
+    return { name: "wallet", topUp: Number.isFinite(amount) && amount > 0 ? amount : null };
   }
   if (path === "/login") {
     const next = new URLSearchParams(query).get("next");

@@ -393,7 +393,8 @@ input[type="password"],
 input[type="text"],
 input[type="number"],
 input[type="date"],
-input[inputmode="numeric"] {
+input[inputmode="numeric"],
+select {
   min-height: 46px;
   padding: 0 0.85rem;
   border: 1px solid var(--line-strong);
@@ -1666,7 +1667,243 @@ input:focus-visible {
   margin-bottom: 0;
 }
 
+select {
+  cursor: pointer;
+}
+
+.nav__balance {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--flood);
+  color: var(--flood-ink);
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.wallet-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.wallet-layout .panel__title {
+  margin-bottom: 1.1rem;
+}
+
+.balance {
+  padding: 1.5rem;
+  border-radius: var(--radius-lg);
+  background: var(--ink);
+  color: var(--text-on-ink);
+  box-shadow: var(--shadow);
+}
+
+.balance__label {
+  color: var(--text-on-ink-muted);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.balance__amount {
+  margin-top: 0.35rem;
+  color: var(--flood);
+  font-family: var(--font-display);
+  font-size: clamp(2.6rem, 6vw, 3.6rem);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.chip-btn {
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.chip-btn:hover {
+  border-color: var(--ink);
+}
+
+.chip-btn[aria-pressed="true"] {
+  border-color: var(--pitch);
+  background: var(--pitch-soft);
+  color: var(--pitch-hover);
+}
+
+.subhead {
+  margin: 1.5rem 0 0.9rem;
+  color: var(--ink);
+  font-size: 1.15rem;
+  text-transform: uppercase;
+}
+
+.card-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.saved-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.6rem 0.6rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.saved-card__brand {
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--text-on-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.saved-card__number {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.saved-card__expiry {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.expiry {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.expiry legend {
+  margin-bottom: 0.35rem;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.expiry__fields {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.expiry__fields select {
+  flex: 1;
+}
+
+.txn-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.txn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.txn:last-child {
+  border-bottom: 0;
+}
+
+.txn__label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.txn__meta {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.txn__amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.txn--top_up .txn__amount,
+.txn--refund .txn__amount {
+  color: var(--confirmed-text);
+}
+
+.txn--payment .txn__amount {
+  color: var(--ink);
+}
+
+.pay-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.shortfall {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--warning-line);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.shortfall__title {
+  font-weight: 700;
+}
+
+.shortfall .btn {
+  justify-self: start;
+}
+
+.shortfall__topup {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+
 @media (max-width: 960px) {
+  .wallet-layout {
+    grid-template-columns: 1fr;
+  }
+
   .auth,
   .owner-layout {
     grid-template-columns: 1fr;
@@ -1768,6 +2005,18 @@ input:focus-visible {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
+  }
+
+  .pay-row .btn {
+    width: 100%;
+  }
+
+  .saved-card {
+    grid-template-columns: auto 1fr auto;
+  }
+
+  .saved-card .btn {
+    grid-column: 1 / -1;
   }
 
   .pay-form .btn {
