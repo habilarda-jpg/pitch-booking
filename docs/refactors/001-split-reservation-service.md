@@ -8,6 +8,10 @@
 | **Before** | commit *"Naive ReservationService (pre-refactor baseline)"* |
 | **After** | `src/pitch_booking/application/reservation_service.py` and the files listed below |
 
+> **Sprint B note:** this document describes the Sprint A state. Since M7 the
+> `PaymentGateway` port is implemented by `HttpPaymentGateway` (calling the separate Payment
+> service) instead of `FakeBankPaymentAdapter`; the use case shown below did not change.
+
 ## 1. Problem
 
 The first version of `ReservationService` was written deliberately naive. One class did

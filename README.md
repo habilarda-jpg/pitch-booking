@@ -1,6 +1,7 @@
 # Pitch Booking – Halı Saha Rezervasyon Sistemi
 
-Course project for **Software Design and Architecture**, Sprint A (Modules 1–5).
+Course project for **Software Design and Architecture**: Sprint A (Modules 1–5) and
+Sprint B (Modules 6–10). The final report is [`reports/README.md`](reports/README.md).
 
 ## Design brief
 
@@ -17,7 +18,8 @@ their pitches and prices.
 | Customer | Browse pitches |
 | Customer | See the free hourly slots of a pitch for a date, with the price of each slot |
 | Customer | Reserve one or more consecutive hours (reservation starts as *Pending*) |
-| Customer | Pay for a reservation with the mock payment provider (*Pending → Confirmed*) |
+| Customer | Pay for a reservation through the separate Payment service (*Pending → Confirmed*) |
+| Customer | An unpaid reservation is held for 15 minutes, then expires and frees the slot (*Pending → Expired*) |
 | Customer | Cancel a reservation (*Pending/Confirmed → Cancelled*, the slot is freed) |
 | Pitch owner | Register a pitch and change its hourly price (only the owner may) |
 
@@ -29,14 +31,15 @@ their pitches and prices.
 | **Correct lifecycle** | The State pattern only allows valid transitions. A cancelled reservation can never be paid, and the card is not charged unless the transition is allowed. |
 | **Modifiability** | Hexagonal layers and ports. New tariffs (Strategy), payment providers (Adapter), storage (Repository) or notification channels (Observer) are added as new classes. |
 | **Testability** | The domain and use cases have no framework or I/O dependencies, so pytest runs fast without a server or database. |
+| **Availability of booking during a payment outage** | Payment is a separate service behind a timeout, a retry with a 3 s budget and a circuit breaker. Browsing and booking never call it; paying returns a clear 503 within 3 s and the reservation stays pending (ADR 0003, refactor 002). |
 | **Usability and accessibility** | Clear slot grid, prices on every slot, status badges, friendly error messages taken from the API, confirmation before cancelling, keyboard focus styles, labelled inputs, WCAG AA contrast. |
 
 Pricing: weekday 09–18 = base price · weekday 18–24 = base × 1.3 (peak) · weekend = base × 1.5.
 Opening hours are 09:00–24:00, and a reservation is 1–3 whole hours long.
 
-Tech: Python 3.12, [uv](https://docs.astral.sh/uv/), FastAPI, pytest · Vite, React 19,
-TypeScript, plain CSS. There is no real database yet; data lives in memory and is lost
-when the backend restarts.
+Tech: Python 3.12, [uv](https://docs.astral.sh/uv/), FastAPI, Uvicorn, Pydantic, httpx,
+pytest, radon · Vite, React 19, TypeScript, plain CSS. There is no real database yet; each
+service keeps its data in memory, which is lost when it restarts.
 
 ## How to run
 
@@ -114,8 +117,20 @@ uv run python -m pytest
 | `tests/test_pricing.py` | Normal / peak / weekend strategies, multi-hour totals, adding a new strategy (OCP) |
 | `tests/test_reservation_state.py` | All valid and invalid state transitions |
 | `tests/test_slot_availability.py` | Daily slots, booked or cancelled slots, overlap, opening-hours validation |
-| `tests/test_reservation_service.py` | Use cases, payment adapter, observers, owner-only price change |
+| `tests/test_reservation_service.py` | Use cases, payment through the gateway port, observers, owner-only price change |
+| `tests/test_hold_expiry.py` | 15-minute hold: expiry boundary, expired hold frees the slot, cannot pay or cancel an expired hold (409), confirmed never expires |
 | `tests/test_api.py` | End-to-end HTTP flow, error → status-code mapping, CORS for the Vite origin |
+| `tests/test_payment_service.py` | Payment API contract: 201 / 402 / 409 / 422 / 404, idempotent replay, health, card data not stored, fault injection |
+| `tests/test_http_payment_gateway.py` | Booking → Payment over real HTTP semantics (TestClient and `MockTransport`): kuruş, idempotency key, decline mapping, env URL |
+| `tests/test_payment_resilience.py` | Timeout/5xx/connection mapping, retry with backoff, no retry on 402, 3 s budget, breaker open / half-open / close, 503 with reservation still pending, decorator composition |
+| `tests/test_architecture.py` | Dependency rule: domain and application import no outer layer; controllers import no domain or infrastructure |
+
+Tests use fakes instead of real time and network: `FixedClock` for hold expiry,
+`FakeTime` for backoff and breaker cooldown, `FakePaymentGateway` (`tests/fakes.py`) and
+`httpx.MockTransport` for the payment call.
+
+Complexity (M10): `uv run python -m radon cc -s src/pitch_booking/infrastructure/` and
+`uv run python -m radon mi -s src/pitch_booking/infrastructure/`.
 
 Frontend type-check and build: `cd frontend && npm run build`.
 
@@ -167,15 +182,19 @@ frontend/              separate React client, MVC (talks to the API over HTTP on
     │                      components/ (SlotBoard, BookingPanel, ReservationTicket, HoldTimer,
     │                      PaymentUnavailable, StatusBadge, …), format.ts; presentation only
     └── styles/            theme.css (all colour/type variables), app.css
-tests/
+tests/                 pytest suites (see the table above), fakes.py
 docs/
-├── api/payment-service.md   M7: Payment service contract
-├── adr/0002-extract-payment-service.md
-├── adr/0003-payment-resilience.md
-├── domain-model.md        M6: aggregates, bounded contexts, context map, glossary
-├── adr/0001-architectural-style.md
-├── refactors/001-split-reservation-service.md
-└── refactors/002-resilience-decorators.md   M10: scenario, evaluation, radon before/after
+├── domain-model.md                        M6: aggregates, bounded contexts, context map, glossary
+├── api/payment-service.md                 M7: Payment service contract (v1)
+├── adr/0001-architectural-style.md        M5: hexagonal model + MVC delivery (amended)
+├── adr/0002-extract-payment-service.md    M7/M9: split along the Payment context
+├── adr/0003-payment-resilience.md         M8: timeout, retry, circuit breaker
+├── refactors/001-split-reservation-service.md   M2: SOLID refactor
+├── refactors/002-resilience-decorators.md       M10: scenario, evaluation, refactor
+└── refactors/radon/002-before.txt, 002-after.txt
+reports/
+├── README.md                              Sprint B final report (course template)
+└── figures/                               c4-context.drawio, c4-container.drawio (+ PNG exports)
 ```
 
 ## Sprint A checklist
@@ -191,9 +210,28 @@ docs/
 | 4b | M4 | **State**: reservation lifecycle | `src/pitch_booking/domain/reservation.py` |
 | 4c | M4 | **Observer**: notifications | `src/pitch_booking/application/event_publisher.py`, `src/pitch_booking/infrastructure/notifications.py` |
 | 5 | M5 | Architectural style ADR (hexagonal monolith; MVC compared; services deferred to M6–M7) | `docs/adr/0001-architectural-style.md` |
-| 6 | M5 | **Frontend as a separate presentation client** (React view over the REST API) | `frontend/` (all API calls in `frontend/src/api/`); CORS in `src/pitch_booking/api/app.py`; rationale in the ADR section *Presentation: a separate frontend client* |
-| 7 | — | Frontend screens: pitch list, slots and booking, my reservations (pay/cancel) | `frontend/src/pages/PitchListPage.tsx`, `PitchDetailPage.tsx`, `MyReservationsPage.tsx` |
+| 6 | M5 | **Frontend as a separate presentation client** (React view over the REST API) | `frontend/` (since Sprint B all API calls are in `frontend/src/models/`); CORS in `src/pitch_booking/api/app.py`; rationale in the ADR section *Presentation: a separate frontend client* |
+| 7 | — | Frontend screens: pitch list, slots and booking, my reservations (pay/cancel) | since Sprint B: `frontend/src/views/pages/PitchListPage.tsx`, `PitchDetailPage.tsx`, `MyReservationsPage.tsx` |
 | — | — | Tests: pricing, state transitions, slot availability | `tests/test_pricing.py`, `tests/test_reservation_state.py`, `tests/test_slot_availability.py` |
+
+## Sprint B checklist
+
+| # | Module | Requirement | Where it lives | Commit |
+|---|---|---|---|---|
+| 1 | M5 | **MVC made explicit**: backend controllers + views, React MVC client, hexagonal model inside | `src/pitch_booking/api/controllers/`, `api/views/`, `frontend/src/{models,controllers,views}/`; ADR 0001 *Amendment*; `tests/test_architecture.py` | *M6: domain model and bounded contexts*, *Frontend: MVC structure and redesigned UI* |
+| 2 | M6 | Domain model (entities, value objects, aggregates), **two bounded contexts**, evidence the boundary is real, context map (Customer/Supplier + ACL), glossary | `docs/domain-model.md` | *M6: domain model and bounded contexts* |
+| 3 | M6 | Domain change: pending hold expires after 15 min (`ExpiredState`, `Clock` port) | `src/pitch_booking/domain/reservation.py`, `application/hold_expiry.py`, `infrastructure/clock.py`, `tests/test_hold_expiry.py` | *Pending reservations expire after 15 minutes* |
+| 4 | M7 | **Two independently deployable services** with their own stores | `src/pitch_booking/` (:8000), `src/payment_service/` (:8001) | *M7: extract payment service* |
+| 5 | M7 | **Real HTTP call** between them | `src/pitch_booking/infrastructure/http_payment_gateway.py` → `POST /v1/payments` | *M7: extract payment service* |
+| 6 | M7 | **Documented API contract** (versioned, idempotency) | `docs/api/payment-service.md` | *M7: extract payment service* |
+| 7 | M7/M9 | ADR for the split | `docs/adr/0002-extract-payment-service.md` | *M7: extract payment service* |
+| 8 | M8 | **Timeout, retry, circuit breaker** on the inter-service call; failure mode, caller behaviour and trade-off written down; 503 with the reservation kept `PENDING` | first version in commit *M8*; final `infrastructure/{http,retrying,circuit_breaker}_payment_gateway.py`; `docs/adr/0003-payment-resilience.md`; `tests/test_payment_resilience.py` | *M8: timeout, retry and circuit breaker on payment call* |
+| 9 | M9 | **C4 Context and Container** diagrams | `reports/figures/c4-context.drawio`, `c4-container.drawio` | *Sprint B: C4 diagrams and final report* |
+| 10 | M9 | ≥1 real ADR (context, decision, consequences) | `docs/adr/0002-…`, `0003-…`, amended `0001-…` | as above |
+| 11 | M10 | **Quality attribute scenario** (source / stimulus / environment / artifact / response / measure), **sensitivity and trade-off point** | `docs/refactors/002-resilience-decorators.md` §1–2 | *M10: quality scenario, evaluation and radon baseline* |
+| 12 | M10 | **Refactor** driven by the evaluation (Decorators + 3 s time budget) with **radon before and after** | `docs/refactors/002-resilience-decorators.md` §3–4, `docs/refactors/radon/002-before.txt`, `002-after.txt` | baseline → *M10: split resilience into decorators with a time budget* |
+| 13 | Sprint B | Redesigned, accessible UI incl. EXPIRED badge, hold countdown and 503 retry | `frontend/` | *Frontend: MVC structure and redesigned UI* |
+| 14 | Sprint B | **Final report** with all 19 questions answered | `reports/README.md` | *Sprint B: C4 diagrams and final report* |
 
 ## Design patterns at a glance
 
@@ -218,6 +256,12 @@ docs/
   reservation is read or checked for overlap (`application/hold_expiry.py`), using the
   `Clock` port (`SystemClock` in production, `FixedClock` in tests). Paying an expired hold
   returns 409 "This reservation hold has expired".
+- **Decorator:** `RetryingPaymentGateway` (retry with exponential backoff inside a 3 s
+  budget) and `CircuitBreakerPaymentGateway` (opens after 3 failed calls, 30 s cooldown,
+  half-open trial) implement `PaymentGateway` and wrap another gateway. `bootstrap.py`
+  composes `CircuitBreaker(Retrying(HttpPaymentGateway))`.
+- **MVC:** controllers translate HTTP to use cases, views shape JSON, the hexagon is the
+  model; the React client uses the same split (see ADR 0001, *Amendment*).
 - **Observer:** `ReservationService` publishes `ReservationCreated`, `ReservationConfirmed`
   and `ReservationCancelled` events. `EmailNotifier` and `AuditLog` subscribe to them in
   `bootstrap.py`.
@@ -251,4 +295,4 @@ Barlow Condensed for display type and tabular numerals for every time and price.
 ## Code conventions
 
 The source code (Python, TypeScript and CSS) contains no comments or docstrings by
-design. Explanations live in this README and in `docs/`.
+design. Explanations live in this README, in `docs/` and in `reports/`.

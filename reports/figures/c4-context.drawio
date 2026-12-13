@@ -1,0 +1,52 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="c4-context" name="C4 Context">
+    <mxGraphModel dx="1400" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="640" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="&lt;b&gt;C4 Level 1 – System Context: Pitch Booking (halı saha)&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="700" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="customer" value="&lt;b&gt;Customer&lt;/b&gt;&lt;br&gt;[Person]&lt;br&gt;Player who browses pitches, books hourly slots, pays and cancels" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="110" y="110" width="40" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="owner" value="&lt;b&gt;Pitch owner&lt;/b&gt;&lt;br&gt;[Person]&lt;br&gt;Registers pitches and sets the hourly price" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="110" y="380" width="40" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="booking" value="&lt;b&gt;Pitch Booking System&lt;/b&gt;&lt;br&gt;[Software System]&lt;br&gt;&lt;br&gt;Shows pitches, free hourly slots and prices (normal / peak / weekend), creates reservations with a 15-minute pending hold, confirms them after payment, prevents double booking." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="500" y="220" width="300" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="payment" value="&lt;b&gt;Payment Service&lt;/b&gt;&lt;br&gt;[Software System, separately deployed]&lt;br&gt;&lt;br&gt;Charges cards (simulated bank), idempotent payments, owns card data and its own payment store." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1020" y="140" width="280" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="email" value="&lt;b&gt;E-mail system&lt;/b&gt;&lt;br&gt;[Software System, mock]&lt;br&gt;&lt;br&gt;Delivers reservation e-mails (simulated by an in-process outbox)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1020" y="340" width="280" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="Browses pitches and slots,&lt;br&gt;books, pays, cancels&lt;br&gt;[HTTPS, web browser]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;" edge="1" parent="1" source="customer" target="booking">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="Registers pitches,&lt;br&gt;changes the hourly price&lt;br&gt;[HTTPS / JSON API]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;" edge="1" parent="1" source="owner" target="booking">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="Charges the card for a reservation&lt;br&gt;[HTTP/JSON, POST /v1/payments,&lt;br&gt;Idempotency-Key]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;" edge="1" parent="1" source="booking" target="payment">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="Sends &quot;received / confirmed /&lt;br&gt;cancelled&quot; e-mails [mock]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;dashed=1;" edge="1" parent="1" source="booking" target="email">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="E-mails the customer" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" edge="1" parent="1" source="email" target="customer">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1160" y="560" />
+              <mxPoint x="60" y="560" />
+              <mxPoint x="60" y="150" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend" value="Legend: blue = the system in scope · grey = other software systems · dashed = simulated" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="40" y="590" width="600" height="20" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

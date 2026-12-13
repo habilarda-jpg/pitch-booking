@@ -1,0 +1,67 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="c4-container" name="C4 Container">
+    <mxGraphModel dx="1600" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1640" pageHeight="700" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="&lt;b&gt;C4 Level 2 – Containers: Pitch Booking System and Payment Service&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="800" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="customer" value="&lt;b&gt;Customer&lt;/b&gt;&lt;br&gt;[Person]" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="80" y="200" width="40" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="owner" value="&lt;b&gt;Pitch owner&lt;/b&gt;&lt;br&gt;[Person]" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="80" y="430" width="40" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="boundary" value="Pitch Booking System [Software System]" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="230" y="110" width="850" height="460" as="geometry" />
+        </mxCell>
+        <mxCell id="spa" value="&lt;b&gt;Web client (SPA)&lt;/b&gt;&lt;br&gt;[Container: React 19, TypeScript, Vite, :5173]&lt;br&gt;&lt;br&gt;MVC client: models/ (types + HTTP calls), controllers/ (hooks), views/ (pages, components). Slot grid, booking panel, hold countdown, pay / retry / cancel." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="270" y="170" width="270" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="api" value="&lt;b&gt;Booking API&lt;/b&gt;&lt;br&gt;[Container: Python 3.12, FastAPI, Uvicorn, :8000]&lt;br&gt;&lt;br&gt;MVC delivery: controllers/ (pitch, reservation) + views/ (JSON view models).&lt;br&gt;Model = hexagon: application/ use cases + ports, domain/ (Reservation aggregate, State, Strategy, Factory), infrastructure/ adapters.&lt;br&gt;In-memory repositories (store), Clock, e-mail / audit observers.&lt;br&gt;Payment adapter chain: CircuitBreaker → Retry (3 s budget) → HTTP (1 s timeout)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="720" y="150" width="320" height="250" as="geometry" />
+        </mxCell>
+        <mxCell id="store" value="&lt;b&gt;Booking store&lt;/b&gt;&lt;br&gt;[In-memory repositories,&lt;br&gt;inside the Booking API process]&lt;br&gt;Pitches, reservations" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="780" y="440" width="200" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="payboundary" value="Payment Service [Software System, separate deployment]" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="110" width="360" height="460" as="geometry" />
+        </mxCell>
+        <mxCell id="payapi" value="&lt;b&gt;Payment API&lt;/b&gt;&lt;br&gt;[Container: Python 3.12, FastAPI, Uvicorn, :8001]&lt;br&gt;&lt;br&gt;controllers/ + views/ (MVC), PaymentProcessor (idempotency), FakeBank (approve / decline), fault injection for demos (PAYMENT_FAILURE_RATE, PAYMENT_LATENCY_MS)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1270" y="170" width="300" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="paystore" value="&lt;b&gt;Payment store&lt;/b&gt;&lt;br&gt;[In-memory, own store]&lt;br&gt;Payments by id and idempotency key; card last 4 + fingerprint only" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1320" y="420" width="200" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="Uses&lt;br&gt;[HTTPS, browser]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;" edge="1" parent="1" source="customer" target="spa">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="Registers pitches, changes prices&lt;br&gt;[HTTP/JSON: POST /pitches,&lt;br&gt;PATCH /pitches/{id}/price]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0;entryY=0.75;entryDx=0;entryDy=0;" edge="1" parent="1" source="owner" target="api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="Calls REST API&lt;br&gt;[HTTP/JSON, CORS:&lt;br&gt;GET /pitches, /slots,&lt;br&gt;POST /reservations, /pay, /cancel]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0;entryY=0.3;entryDx=0;entryDy=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" edge="1" parent="1" source="spa" target="api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="Reads / writes&lt;br&gt;[in-process, Repository port]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;" edge="1" parent="1" source="api" target="store">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="Charges card&lt;br&gt;[HTTP/JSON: POST /v1/payments,&lt;br&gt;Idempotency-Key: reservation-{id}]&lt;br&gt;timeout 1 s · retry ×3 backoff · 3 s budget&lt;br&gt;· circuit breaker (3 failures, 30 s)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="api" target="payapi">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="Reads / writes&lt;br&gt;[in-process]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;" edge="1" parent="1" source="payapi" target="paystore">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="email" value="&lt;b&gt;E-mail system&lt;/b&gt;&lt;br&gt;[mock: EmailNotifier outbox]" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;dashed=1;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="300" y="460" width="210" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="Reservation e-mails&lt;br&gt;[Observer, mock]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;dashed=1;exitX=0;exitY=0.85;exitDx=0;exitDy=0;" edge="1" parent="1" source="api" target="email">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value="Legend: blue = containers of the system in scope · grey = Payment Service (separately deployable) and other systems · dashed box = system boundary · dashed line = simulated" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="40" y="610" width="1000" height="20" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
