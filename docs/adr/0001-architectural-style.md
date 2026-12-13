@@ -100,6 +100,52 @@ Vite, React and TypeScript. It is **not** part of the hexagon. It is just anothe
 - Everything scales together. One bug can take the whole system down.
 - In-memory adapters lose data on restart. This is acceptable for Sprint A only.
 
+## Amendment (2026-12-13): MVC delivery layer, hexagonal model
+
+- **Status:** Accepted (amended, the original decision above still holds)
+
+**Context.** The original decision described MVC only as an "outer edge" that we follow
+in effect. In Sprint B the delivery side grew (a second service, resilience, a richer
+client) and the HTTP layer was one `routes.py` plus one `schemas.py` for every resource.
+We want the presentation structure to be as explicit as the inside of the system, so that
+every reader can find where input is handled, where output is shaped and where the
+business rules live.
+
+**Decision.** The system uses **MVC for the delivery layer and hexagonal ports & adapters
+inside the model**:
+
+```
+          ┌──────────────────── Booking API (FastAPI) ────────────────────┐
+ HTTP ──▶ │ Controller  api/controllers/  pitch_controller,               │
+          │                                reservation_controller         │
+          │ View        api/views/        request/response view models    │
+          │ Model       application/ + domain/  (hexagon: use cases,      │
+          │             ports, entities; adapters in infrastructure/)     │
+          └───────────────────────────────────────────────────────────────┘
+ React client (frontend/src/):  models/ (types + HTTP calls) · controllers/ (hooks) · views/ (pages, components)
+```
+
+| MVC role | Backend (Booking API and Payment service) | React client |
+|---|---|---|
+| **Model** | `domain/` + `application/` (entities, rules, use cases); reached through ports, implemented by `infrastructure/` adapters | `frontend/src/models/`: API types and the functions that call the REST API |
+| **Controller** | `api/controllers/<resource>_controller.py`: one module per resource; translates HTTP to a use-case call and back, no business logic | `frontend/src/controllers/`: custom hooks (`usePitches`, `useSlots`, `useReservations`…) that load data through the models and hold UI state |
+| **View** | `api/views/`: Pydantic view models that define the JSON representation | `frontend/src/views/`: pages and components, presentation only, no `fetch` |
+
+Rules: controllers may call application services only (an architecture test,
+`tests/test_architecture.py`, fails if a controller imports `domain/` or
+`infrastructure/`); views only shape data; the model never imports FastAPI or Pydantic.
+`app.py` maps `DomainError`s to status codes in one place, so controllers stay thin.
+
+**Qualities that drove it.** *Understandability and modifiability* of the delivery code
+(one controller per resource, one place for each JSON shape), *testability* (thin
+controllers, logic stays in the hexagon), and a *consistent mental model* across the two
+backends and the client.
+
+**Consequences.** More files than one `routes.py`; the view models must be kept in sync with
+`frontend/src/models/types.ts` by hand. Plain MVC's weakness (fat controllers that talk to
+the database) is avoided because the Model is the hexagon: controllers can only reach use
+cases.
+
 ## Follow-up
 
 **Splitting into separate services is explicitly deferred to Modules M6–M7.** Candidate

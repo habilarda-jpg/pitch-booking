@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from pitch_booking.api.routes import router
+from pitch_booking.api.controllers import pitch_controller, reservation_controller
 from pitch_booking.bootstrap import Container, build_container
 from pitch_booking.domain.errors import (
     DomainError,
@@ -33,7 +33,8 @@ def create_app(container: Container | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.include_router(router)
+    app.include_router(pitch_controller.router)
+    app.include_router(reservation_controller.router)
 
     @app.exception_handler(DomainError)
     def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:

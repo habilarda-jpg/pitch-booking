@@ -131,7 +131,10 @@ src/pitch_booking/
 │   ├── fakebank_sdk.py    pretend third-party payment SDK
 │   ├── payment_adapter.py Adapter: FakeBankClient → PaymentGateway
 │   └── notifications.py   EmailNotifier, AuditLog observers
-├── api/               FastAPI (schemas, routes, app + error mapping + CORS)
+├── api/               delivery layer (MVC)
+│   ├── controllers/       pitch_controller.py, reservation_controller.py (HTTP ↔ use cases)
+│   ├── views/             pitch_views.py, reservation_views.py (JSON view models)
+│   └── app.py             FastAPI app, error → status mapping, CORS
 └── bootstrap.py       composition root, wires everything together
 frontend/              separate React client (talks to the API over HTTP only)
 ├── index.html
@@ -145,6 +148,7 @@ frontend/              separate React client (talks to the API over HTTP only)
     └── format.ts          price, date and time formatting
 tests/
 docs/
+├── domain-model.md        M6: aggregates, bounded contexts, context map, glossary
 ├── adr/0001-architectural-style.md
 └── refactors/001-split-reservation-service.md
 ```
