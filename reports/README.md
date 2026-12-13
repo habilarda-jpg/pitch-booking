@@ -471,10 +471,10 @@ I chose the topic, the architecture (hexagonal model with an MVC delivery layer,
 - **Pending-hold expiry.** An unpaid reservation expires 15 minutes after `created_at` (`ExpiredState`), evaluated lazily with an injected `Clock`.
 - **Fault injection** in the Payment service to demonstrate M8 live.
 - **Accounts and storage on Supabase.** Login with Supabase Auth, data in Postgres with RLS and one schema per service, all behind ports with an in-memory/dev-login fallback (ADR 0004).
-- **Wallet with saved cards.** Cards are tokenized (only token and last four digits are kept). The wallet is an append-only ledger with atomic, idempotent debits. Reservations are paid from the balance with an *insufficient balance* path, and cancelling refunds automatically (ADR 0005).
-- **Public deployment** on Vercel and Render (free), with a production guard and a cold-start banner.
+- **Wallet with saved cards.** Cards are tokenized (token and last four digits only). The wallet is an append-only ledger with atomic, idempotent debits. Reservations are paid from the balance with an *insufficient balance* path, and cancelling refunds automatically (ADR 0005).
+- **Public deployment** on Vercel and Render (free), with a production guard and a cold-start banner. Live: <https://pitch-booking-eta.vercel.app>, API docs: <https://pitch-booking-api-q3vu.onrender.com/docs> (Render free services sleep after 15 min idle).
 
-**Planned vs. actual architecture.** The brief planned a hexagonal monolith with in-memory storage, a mock payment adapter and services "deferred to M6–M7". What held: the ports became the seams, and the patterns stayed where they were planned. What changed:
+**Planned vs. actual architecture.** The brief planned a hexagonal monolith with in-memory storage, a mock payment adapter and services "deferred to M6–M7". What held: the ports became the seams; the patterns stayed as planned. What changed:
 
 - **two services**, cut along the Payment context, and a richer Payment context (cards, wallet);
 - MVC explicit, resilience first-class;

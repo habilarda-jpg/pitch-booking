@@ -1,5 +1,11 @@
 # Pitch Booking – Halı Saha Rezervasyon Sistemi
 
+**Live:** <https://pitch-booking-eta.vercel.app> · **API docs:**
+<https://pitch-booking-api-q3vu.onrender.com/docs>
+
+> The two APIs run on Render's free plan and sleep after 15 minutes without traffic, so
+> the first request after a pause can take about a minute.
+
 Course project for **Software Design and Architecture**: Sprint A (Modules 1–5) and
 Sprint B (Modules 6–10), extended with real accounts and storage on **Supabase**
 (Postgres + Supabase Auth) and a public deployment (SPA on **Vercel**, both APIs on

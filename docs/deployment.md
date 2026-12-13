@@ -46,8 +46,8 @@ ignored, only the `.env.example` files are committed.
 
 The files are idempotent (`create … if not exists`), so running them twice is harmless.
 They create the `btree_gist` extension (in the `extensions` schema) for the
-no-overlap constraint. There is no seed data in Postgres: register pitches from the
-*My pitches* page after signing in.
+no-overlap constraint. The migrations contain no seed data: register pitches from the
+*My pitches* page after signing in. The live project has four demo pitches (section 10).
 
 ### 1.3 Where to find each value
 
@@ -359,3 +359,31 @@ Nothing below can be done from the repository. Secrets go into the dashboards, n
    `c4-context.png` and `c4-container.png` (the source changed for the wallet: frontend →
    payment service arrow, service token, new payment tables).
 7. Walk through the live checklist (7).
+
+## 10. Live demo data
+
+The live site (<https://pitch-booking-eta.vercel.app>) starts with four pitches, all
+owned by one demo owner account:
+
+| Pitch | Hourly price |
+|---|---|
+| Kadıköy Arena | 1200 TL |
+| Beşiktaş Halı Saha | 1000 TL |
+| Üsküdar Sahil Spor Tesisi | 900 TL |
+| Ataşehir Yıldız Futbol | 1100 TL |
+
+Demo owner login: `240508005+demo-owner@st.atlas.edu.tr`. The password is not stored
+in the repository; ask the project owner. Signed in as this account, *My pitches* lists
+the four pitches and allows changing their prices. To book and pay, create a separate
+customer account with **Create an account**.
+
+The rows were inserted once in the Supabase SQL editor, with `owner_id` set to the demo
+owner's user id from **Authentication → Users**:
+
+```sql
+insert into booking.pitches (name, owner_id, hourly_price) values
+('Kadıköy Arena', '<demo-owner-user-id>', 1200.00),
+('Beşiktaş Halı Saha', '<demo-owner-user-id>', 1000.00),
+('Üsküdar Sahil Spor Tesisi', '<demo-owner-user-id>', 900.00),
+('Ataşehir Yıldız Futbol', '<demo-owner-user-id>', 1100.00);
+```
