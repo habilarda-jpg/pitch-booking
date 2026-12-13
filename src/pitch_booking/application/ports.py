@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -41,6 +42,11 @@ class ReservationRepository(ABC):
 
     @abstractmethod
     def list_for_customer(self, customer_id: UserId) -> list[Reservation]: ...
+
+
+class UnitOfWork(ABC):
+    @abstractmethod
+    def locking_pitch(self, pitch_id: int) -> AbstractContextManager[None]: ...
 
 
 class PaymentGateway(ABC):

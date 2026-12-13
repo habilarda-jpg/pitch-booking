@@ -80,10 +80,19 @@ def test_vendor_libraries_are_only_imported_by_infrastructure_adapters():
     assert offending == set()
 
 
-@pytest.mark.parametrize(("package", "other_schema"), [("pitch_booking", "payment"), ("payment_service", "booking")])
-def test_each_service_only_touches_its_own_schema(package, other_schema):
-    statements = [s for path in python_files(package) for s in sql_strings(path)]
-    assert all(not re.search(rf"\b{other_schema}\.\w+", s) for s in statements)
+def string_constants(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+
+
+@pytest.mark.parametrize(
+    ("package", "own_schema", "other_schema"),
+    [("pitch_booking", "booking", "payment"), ("payment_service", "payment", "booking")],
+)
+def test_each_service_only_touches_its_own_schema(package, own_schema, other_schema):
+    strings = [s for path in python_files(package) for s in string_constants(path)]
+    assert any(re.search(rf"\b{own_schema}\.[a-z_]+", s) for s in strings)
+    assert [s for s in strings if re.search(rf"\b{other_schema}\.[a-z_]+", s)] == []
 
 
 def test_frontend_only_talks_to_supabase_from_models():

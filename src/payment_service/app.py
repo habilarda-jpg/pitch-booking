@@ -1,7 +1,11 @@
+import os
+from collections.abc import Mapping
+
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from payment_service.application.payment_processor import PaymentProcessor
+from payment_service.application.ports import PaymentStore
 from payment_service.controllers import health_controller, payment_controller
 from payment_service.domain.bank import FakeBank
 from payment_service.domain.errors import (
@@ -16,6 +20,7 @@ from payment_service.infrastructure.fault_injection import (
     InjectedFaultError,
 )
 from payment_service.infrastructure.in_memory_store import InMemoryPaymentStore
+from payment_service.infrastructure.postgres_store import PostgresPaymentStore
 
 STATUS_BY_ERROR: dict[type[PaymentError], int] = {
     CardDeclinedError: status.HTTP_402_PAYMENT_REQUIRED,
@@ -24,11 +29,25 @@ STATUS_BY_ERROR: dict[type[PaymentError], int] = {
 }
 
 
-def create_app(
-    store: InMemoryPaymentStore | None = None, faults: FaultInjector | None = None
-) -> FastAPI:
+class ConfigurationError(RuntimeError):
+    pass
+
+
+def store_from_env(environ: Mapping[str, str] = os.environ) -> PaymentStore:
+    url = environ.get("PAYMENT_DATABASE_URL", "").strip()
+    if url:
+        return PostgresPaymentStore(url)
+    if environ.get("APP_ENV", "").strip().lower() == "production":
+        raise ConfigurationError(
+            "APP_ENV=production requires PAYMENT_DATABASE_URL: the in-memory payment store "
+            "is for local development only"
+        )
+    return InMemoryPaymentStore()
+
+
+def create_app(store: PaymentStore | None = None, faults: FaultInjector | None = None) -> FastAPI:
     app = FastAPI(title="Payment Service", version="1.0.0")
-    app.state.store = store or InMemoryPaymentStore()
+    app.state.store = store or store_from_env()
     app.state.processor = PaymentProcessor(app.state.store, FakeBank())
     app.state.faults = faults or FaultInjector(FaultSettings.from_env())
     app.include_router(health_controller.router)

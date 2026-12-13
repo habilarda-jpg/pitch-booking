@@ -6,7 +6,14 @@ from decimal import Decimal
 from pitch_booking.application.availability_service import AvailabilityService
 from pitch_booking.application.event_publisher import EventPublisher
 from pitch_booking.application.pitch_service import PitchService
-from pitch_booking.application.ports import Clock, PaymentGateway, TokenVerifier
+from pitch_booking.application.ports import (
+    Clock,
+    PaymentGateway,
+    PitchRepository,
+    ReservationRepository,
+    TokenVerifier,
+    UnitOfWork,
+)
 from pitch_booking.application.reservation_service import ReservationService
 from pitch_booking.domain.factories import ReservationFactory, SlotFactory
 from pitch_booking.domain.pricing import PriceCalculator
@@ -23,7 +30,14 @@ from pitch_booking.infrastructure.in_memory_repositories import (
     InMemoryPitchRepository,
     InMemoryReservationRepository,
 )
+from pitch_booking.infrastructure.in_memory_unit_of_work import InMemoryUnitOfWork
 from pitch_booking.infrastructure.notifications import AuditLog, EmailNotifier
+from pitch_booking.infrastructure.postgres_database import PostgresDatabase
+from pitch_booking.infrastructure.postgres_repositories import (
+    PostgresPitchRepository,
+    PostgresReservationRepository,
+    PostgresUnitOfWork,
+)
 from pitch_booking.infrastructure.retrying_payment_gateway import RetryingPaymentGateway
 from pitch_booking.infrastructure.supabase_token_verifier import SupabaseTokenVerifier
 
@@ -108,6 +122,31 @@ def token_verifier_for(settings: Settings) -> TokenVerifier:
     return DevTokenVerifier()
 
 
+@dataclass(frozen=True)
+class Storage:
+    pitches: PitchRepository
+    reservations: ReservationRepository
+    unit_of_work: UnitOfWork
+    persistent: bool
+
+
+def storage_for(settings: Settings) -> Storage:
+    if settings.database_url:
+        db = PostgresDatabase(settings.database_url)
+        return Storage(
+            PostgresPitchRepository(db),
+            PostgresReservationRepository(db),
+            PostgresUnitOfWork(db),
+            persistent=True,
+        )
+    return Storage(
+        InMemoryPitchRepository(),
+        InMemoryReservationRepository(),
+        InMemoryUnitOfWork(),
+        persistent=False,
+    )
+
+
 @dataclass
 class Container:
     pitch_service: PitchService
@@ -119,6 +158,7 @@ class Container:
     token_verifier: TokenVerifier
     clock: Clock
     settings: Settings
+    storage: Storage
 
 
 def build_container(
@@ -127,14 +167,15 @@ def build_container(
     payment_gateway: PaymentGateway | None = None,
     settings: Settings | None = None,
     token_verifier: TokenVerifier | None = None,
+    storage: Storage | None = None,
 ) -> Container:
     settings = settings or Settings.from_env()
     settings.validate()
     clock = clock or SystemClock()
     payment_gateway = payment_gateway or resilient_payment_gateway(settings.payment_service_url)
     token_verifier = token_verifier or token_verifier_for(settings)
-    pitches = InMemoryPitchRepository()
-    reservations = InMemoryReservationRepository()
+    storage = storage or storage_for(settings)
+    pitches, reservations = storage.pitches, storage.reservations
     calculator = PriceCalculator()
 
     email_notifier = EmailNotifier()
@@ -153,6 +194,7 @@ def build_container(
             payment_gateway,
             publisher,
             clock,
+            storage.unit_of_work,
         ),
         availability_service=AvailabilityService(
             pitches, reservations, SlotFactory(calculator), clock
@@ -163,8 +205,9 @@ def build_container(
         token_verifier=token_verifier,
         clock=clock,
         settings=settings,
+        storage=storage,
     )
-    if seed:
+    if seed and not storage.persistent:
         for name, owner_email, price in DEMO_PITCHES:
             pitch_service.register_pitch(name, owner_id=dev_user_id(owner_email), hourly_price=price)
     return container

@@ -8,6 +8,7 @@ from pitch_booking.application.ports import (
     PaymentGateway,
     PitchRepository,
     ReservationRepository,
+    UnitOfWork,
 )
 from pitch_booking.domain.errors import NotFoundError, SlotUnavailableError
 from pitch_booking.domain.events import (
@@ -29,8 +30,10 @@ class ReservationService:
         payment_gateway: PaymentGateway,
         publisher: EventPublisher,
         clock: Clock,
+        unit_of_work: UnitOfWork,
     ) -> None:
         self._pitches = pitches
+        self._unit_of_work = unit_of_work
         self._reservations = reservations
         self._factory = factory
         self._payment_gateway = payment_gateway
@@ -41,20 +44,21 @@ class ReservationService:
     def create_reservation(
         self, pitch_id: int, customer: AuthenticatedUser, start: datetime, hours: int = 1
     ) -> Reservation:
-        pitch = self._pitches.get(pitch_id)
-        reservation = self._factory.create(
-            self._reservations.next_id(),
-            pitch,
-            customer.user_id,
-            customer.email,
-            start,
-            hours,
-            self._clock.now(),
-        )
-        existing = self._expiry.refresh(self._reservations.list_for_pitch(pitch_id))
-        if any(r.overlaps(reservation.start, reservation.end) for r in existing):
-            raise SlotUnavailableError("Slot already booked")
-        self._reservations.save(reservation)
+        with self._unit_of_work.locking_pitch(pitch_id):
+            pitch = self._pitches.get(pitch_id)
+            reservation = self._factory.create(
+                self._reservations.next_id(),
+                pitch,
+                customer.user_id,
+                customer.email,
+                start,
+                hours,
+                self._clock.now(),
+            )
+            existing = self._expiry.refresh(self._reservations.list_for_pitch(pitch_id))
+            if any(r.overlaps(reservation.start, reservation.end) for r in existing):
+                raise SlotUnavailableError("Slot already booked")
+            self._reservations.save(reservation)
         self._publisher.publish(ReservationCreated(reservation))
         return reservation
 
