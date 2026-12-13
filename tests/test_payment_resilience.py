@@ -7,13 +7,21 @@ from fastapi.testclient import TestClient
 from conftest import MONDAY, at
 from fakes import FakePaymentGateway
 from pitch_booking.api.app import create_app
-from pitch_booking.bootstrap import build_container
+from pitch_booking.application.ports import PaymentGateway
+from pitch_booking.bootstrap import build_container, resilient_payment_gateway
 from pitch_booking.domain.errors import PaymentDeclinedError, PaymentUnavailableError
 from pitch_booking.domain.reservation import ReservationStatus
-from pitch_booking.infrastructure.http_payment_gateway import BreakerState, HttpPaymentGateway
+from pitch_booking.infrastructure.circuit_breaker_payment_gateway import (
+    BreakerState,
+    CircuitBreakerPaymentGateway,
+)
+from pitch_booking.infrastructure.http_payment_gateway import HttpPaymentGateway
+from pitch_booking.infrastructure.retrying_payment_gateway import RetryingPaymentGateway
 
 CARD = "4242424242424242"
 APPROVED = {"payment_id": "PAY-1", "status": "APPROVED", "amount_kurus": 100, "reference": "r"}
+UNAVAILABLE = PaymentUnavailableError("down")
+DECLINED = PaymentDeclinedError("declined")
 
 
 class FakeTime:
@@ -29,24 +37,21 @@ class FakeTime:
         self.now += seconds
 
 
-class ScriptedPaymentService:
-    def __init__(self, *outcomes) -> None:
+class ScriptedGateway(PaymentGateway):
+    def __init__(self, *outcomes, fake_time: FakeTime | None = None, duration: float = 0.0) -> None:
         self.outcomes = list(outcomes)
-        self.requests: list[httpx.Request] = []
+        self.calls = 0
+        self._time = fake_time
+        self._duration = duration
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append(request)
+    def charge(self, amount, card_number, reference):
+        self.calls += 1
+        if self._time:
+            self._time.now += self._duration
         outcome = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
         if isinstance(outcome, Exception):
             raise outcome
-        status, body = outcome
-        return httpx.Response(status, json=body)
-
-
-TIMEOUT = httpx.ReadTimeout("timed out")
-REFUSED = httpx.ConnectError("connection refused")
-DOWN = (503, {"detail": "down", "code": "UNAVAILABLE"})
-OK = (201, APPROVED)
+        return outcome
 
 
 @pytest.fixture
@@ -54,116 +59,197 @@ def fake_time() -> FakeTime:
     return FakeTime()
 
 
-def make_gateway(service: ScriptedPaymentService, fake_time: FakeTime) -> HttpPaymentGateway:
-    client = httpx.Client(base_url="http://payments", transport=httpx.MockTransport(service))
-    return HttpPaymentGateway(client, sleep=fake_time.sleep, monotonic=fake_time.monotonic)
-
-
-def charge(gateway: HttpPaymentGateway) -> str:
+def charge(gateway: PaymentGateway) -> str:
     return gateway.charge(Decimal("1"), CARD, "reservation-1")
 
 
-@pytest.mark.parametrize("transient", [DOWN, TIMEOUT, REFUSED])
-def test_retries_transient_failures_with_exponential_backoff(fake_time, transient):
-    service = ScriptedPaymentService(transient, transient, OK)
-    assert charge(make_gateway(service, fake_time)) == "PAY-1"
-    assert len(service.requests) == 3
+def retrying(inner, fake_time, **kwargs) -> RetryingPaymentGateway:
+    return RetryingPaymentGateway(inner, sleep=fake_time.sleep, monotonic=fake_time.monotonic, **kwargs)
+
+
+def breaker(inner, fake_time) -> CircuitBreakerPaymentGateway:
+    return CircuitBreakerPaymentGateway(inner, monotonic=fake_time.monotonic)
+
+
+def http_gateway(handler) -> HttpPaymentGateway:
+    return HttpPaymentGateway(httpx.Client(base_url="http://payments", transport=httpx.MockTransport(handler)))
+
+
+def respond(status, body):
+    return lambda request: httpx.Response(status, json=body)
+
+
+def fail_with(error):
+    def handler(request):
+        raise error
+
+    return handler
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        respond(503, {"detail": "down", "code": "UNAVAILABLE"}),
+        respond(500, {"detail": "boom"}),
+        fail_with(httpx.ReadTimeout("timed out")),
+        fail_with(httpx.ConnectError("refused")),
+    ],
+)
+def test_http_gateway_maps_transient_failures_to_unavailable(handler):
+    with pytest.raises(PaymentUnavailableError, match="temporarily unavailable"):
+        charge(http_gateway(handler))
+
+
+@pytest.mark.parametrize("status", [402, 422, 409])
+def test_http_gateway_maps_client_errors_to_declined(status):
+    with pytest.raises(PaymentDeclinedError):
+        charge(http_gateway(respond(status, {"detail": "no", "code": "X"})))
+
+
+def test_http_gateway_makes_exactly_one_attempt_with_one_second_timeout():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(201, json=APPROVED)
+
+    assert charge(http_gateway(handler)) == "PAY-1"
+    assert len(seen) == 1
+    assert seen[0].headers["Idempotency-Key"] == "reservation-1"
+    assert HttpPaymentGateway.for_url("http://x")._client.timeout.read == 1.0
+
+
+def test_retry_recovers_from_transient_failures_with_exponential_backoff(fake_time):
+    inner = ScriptedGateway(UNAVAILABLE, UNAVAILABLE, "PAY-1")
+    assert charge(retrying(inner, fake_time)) == "PAY-1"
+    assert inner.calls == 3
     assert fake_time.sleeps == [0.2, 0.4]
 
 
-def test_every_attempt_sends_the_same_idempotency_key(fake_time):
-    service = ScriptedPaymentService(TIMEOUT, OK)
-    charge(make_gateway(service, fake_time))
-    assert [r.headers["Idempotency-Key"] for r in service.requests] == ["reservation-1"] * 2
-
-
-def test_decline_is_not_retried(fake_time):
-    service = ScriptedPaymentService((402, {"detail": "Insufficient funds", "code": "DECLINED"}))
+def test_retry_never_retries_a_decline(fake_time):
+    inner = ScriptedGateway(DECLINED)
     with pytest.raises(PaymentDeclinedError):
-        charge(make_gateway(service, fake_time))
-    assert len(service.requests) == 1
+        charge(retrying(inner, fake_time))
+    assert inner.calls == 1
     assert fake_time.sleeps == []
 
 
-def test_other_client_errors_are_not_retried(fake_time):
-    service = ScriptedPaymentService((422, {"detail": []}))
-    with pytest.raises(PaymentDeclinedError):
-        charge(make_gateway(service, fake_time))
-    assert len(service.requests) == 1
+def test_retry_gives_up_after_max_attempts(fake_time):
+    inner = ScriptedGateway(UNAVAILABLE)
+    with pytest.raises(PaymentUnavailableError):
+        charge(retrying(inner, fake_time))
+    assert inner.calls == 3
 
 
-def test_gives_up_after_three_attempts_with_unavailable_error(fake_time):
-    service = ScriptedPaymentService(DOWN)
-    gateway = make_gateway(service, fake_time)
-    with pytest.raises(PaymentUnavailableError, match="temporarily unavailable"):
-        charge(gateway)
-    assert len(service.requests) == 3
-    assert gateway.state is BreakerState.CLOSED
+def test_retry_stops_when_the_next_attempt_would_exceed_the_budget(fake_time):
+    inner = ScriptedGateway(UNAVAILABLE, fake_time=fake_time, duration=1.0)
+    with pytest.raises(PaymentUnavailableError):
+        charge(retrying(inner, fake_time, budget_seconds=3.0, attempt_timeout_seconds=1.0))
+    assert inner.calls == 2
+    assert fake_time.sleeps == [0.2]
+    assert fake_time.now <= 3.0
 
 
 def test_breaker_opens_after_three_failed_calls_and_fails_fast(fake_time):
-    service = ScriptedPaymentService(DOWN)
-    gateway = make_gateway(service, fake_time)
+    inner = ScriptedGateway(UNAVAILABLE)
+    gateway = breaker(inner, fake_time)
     for _ in range(3):
         with pytest.raises(PaymentUnavailableError):
             charge(gateway)
     assert gateway.state is BreakerState.OPEN
-    calls_before = len(service.requests)
-    sleeps_before = len(fake_time.sleeps)
-    with pytest.raises(PaymentUnavailableError):
+    with pytest.raises(PaymentUnavailableError, match="temporarily unavailable"):
         charge(gateway)
-    assert len(service.requests) == calls_before
-    assert len(fake_time.sleeps) == sleeps_before
+    assert inner.calls == 3
 
 
 def test_breaker_half_opens_after_cooldown_and_closes_on_success(fake_time):
-    service = ScriptedPaymentService(DOWN)
-    gateway = make_gateway(service, fake_time)
+    inner = ScriptedGateway(UNAVAILABLE)
+    gateway = breaker(inner, fake_time)
     for _ in range(3):
         with pytest.raises(PaymentUnavailableError):
             charge(gateway)
-    fake_time.now += 29
+    fake_time.now += 29.9
     with pytest.raises(PaymentUnavailableError):
         charge(gateway)
-    fake_time.now += 1
-    service.outcomes = [OK]
+    assert inner.calls == 3
+    fake_time.now += 0.1
+    inner.outcomes = ["PAY-1"]
     assert charge(gateway) == "PAY-1"
     assert gateway.state is BreakerState.CLOSED
 
 
-def test_failed_trial_call_reopens_the_breaker(fake_time):
-    service = ScriptedPaymentService(DOWN)
-    gateway = make_gateway(service, fake_time)
+def test_breaker_reopens_when_the_trial_call_fails(fake_time):
+    inner = ScriptedGateway(UNAVAILABLE)
+    gateway = breaker(inner, fake_time)
     for _ in range(3):
         with pytest.raises(PaymentUnavailableError):
             charge(gateway)
     fake_time.now += 30
     with pytest.raises(PaymentUnavailableError):
         charge(gateway)
+    assert inner.calls == 4
     assert gateway.state is BreakerState.OPEN
-    requests = len(service.requests)
     with pytest.raises(PaymentUnavailableError):
         charge(gateway)
-    assert len(service.requests) == requests
+    assert inner.calls == 4
 
 
-def test_success_resets_the_failure_count(fake_time):
-    service = ScriptedPaymentService(DOWN)
-    gateway = make_gateway(service, fake_time)
-    for _ in range(2):
-        with pytest.raises(PaymentUnavailableError):
+def test_breaker_counts_a_decline_as_a_healthy_answer(fake_time):
+    inner = ScriptedGateway(UNAVAILABLE, UNAVAILABLE, DECLINED, UNAVAILABLE)
+    gateway = breaker(inner, fake_time)
+    for _ in range(4):
+        with pytest.raises((PaymentUnavailableError, PaymentDeclinedError)):
             charge(gateway)
-    service.outcomes = [OK]
-    charge(gateway)
-    service.outcomes = [DOWN]
-    with pytest.raises(PaymentUnavailableError):
-        charge(gateway)
     assert gateway.state is BreakerState.CLOSED
 
 
+def test_composition_retries_transient_errors_with_the_same_idempotency_key(fake_time):
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers["Idempotency-Key"])
+        if len(seen) < 3:
+            raise httpx.ConnectError("refused")
+        return httpx.Response(201, json=APPROVED)
+
+    gateway = breaker(retrying(http_gateway(handler), fake_time), fake_time)
+    assert charge(gateway) == "PAY-1"
+    assert seen == ["reservation-1"] * 3
+
+
+def test_worst_case_latency_with_a_hanging_service_stays_within_three_seconds(fake_time):
+    def hang(request):
+        fake_time.now += HttpPaymentGateway.ATTEMPT_TIMEOUT_SECONDS
+        raise httpx.ReadTimeout("timed out")
+
+    gateway = breaker(retrying(http_gateway(hang), fake_time), fake_time)
+    with pytest.raises(PaymentUnavailableError):
+        charge(gateway)
+    assert fake_time.now <= 3.0
+
+
+def test_open_breaker_answers_without_waiting(fake_time):
+    gateway = breaker(retrying(http_gateway(fail_with(httpx.ConnectError("refused"))), fake_time), fake_time)
+    for _ in range(3):
+        with pytest.raises(PaymentUnavailableError):
+            charge(gateway)
+    before = fake_time.now
+    with pytest.raises(PaymentUnavailableError):
+        charge(gateway)
+    assert fake_time.now == before
+
+
+def test_bootstrap_composes_breaker_around_retry_around_http():
+    gateway = resilient_payment_gateway("http://payments")
+    assert isinstance(gateway, CircuitBreakerPaymentGateway)
+    assert isinstance(gateway._inner, RetryingPaymentGateway)
+    assert isinstance(gateway._inner._inner, HttpPaymentGateway)
+    assert isinstance(build_container().payment_gateway, CircuitBreakerPaymentGateway)
+
+
 def test_payment_outage_returns_503_and_keeps_reservation_pending(fake_time):
-    gateway = make_gateway(ScriptedPaymentService(REFUSED), fake_time)
-    client = TestClient(create_app(build_container(seed=True, payment_gateway=gateway)))
+    down = breaker(retrying(http_gateway(fail_with(httpx.ConnectError("refused"))), fake_time), fake_time)
+    client = TestClient(create_app(build_container(seed=True, payment_gateway=down)))
     assert client.get("/pitches").status_code == 200
     assert client.get("/pitches/1/slots", params={"day": "2027-01-04"}).status_code == 200
     created = client.post(
@@ -200,15 +286,3 @@ def test_user_can_retry_after_outage(clock):
     container.reservation_service.pay(r.id, CARD)
     assert r.status is ReservationStatus.CONFIRMED
     assert len(gateway.charges) == 1
-
-
-def test_worst_case_latency_when_every_attempt_times_out(fake_time):
-    def hang(request: httpx.Request) -> httpx.Response:
-        fake_time.now += HttpPaymentGateway.TIMEOUT_SECONDS
-        raise httpx.ReadTimeout("timed out")
-
-    client = httpx.Client(base_url="http://payments", transport=httpx.MockTransport(hang))
-    gateway = HttpPaymentGateway(client, sleep=fake_time.sleep, monotonic=fake_time.monotonic)
-    with pytest.raises(PaymentUnavailableError):
-        charge(gateway)
-    assert fake_time.now == pytest.approx(6.6)

@@ -1,6 +1,6 @@
 # ADR 0003 – Timeout, retry and circuit breaker on the payment call
 
-- **Status:** Accepted (implementation restructured by refactor 002, decision unchanged)
+- **Status:** Accepted (implementation restructured by refactor 002: decorators, 1 s per attempt, 3 s budget)
 - **Date:** 2026-12-13
 - **Module:** M8 – Distributed systems and resilience
 

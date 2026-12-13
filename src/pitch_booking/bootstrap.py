@@ -8,6 +8,9 @@ from pitch_booking.application.ports import Clock, PaymentGateway
 from pitch_booking.application.reservation_service import ReservationService
 from pitch_booking.domain.factories import ReservationFactory, SlotFactory
 from pitch_booking.domain.pricing import PriceCalculator
+from pitch_booking.infrastructure.circuit_breaker_payment_gateway import (
+    CircuitBreakerPaymentGateway,
+)
 from pitch_booking.infrastructure.clock import SystemClock
 from pitch_booking.infrastructure.http_payment_gateway import (
     HttpPaymentGateway,
@@ -18,6 +21,17 @@ from pitch_booking.infrastructure.in_memory_repositories import (
     InMemoryReservationRepository,
 )
 from pitch_booking.infrastructure.notifications import AuditLog, EmailNotifier
+from pitch_booking.infrastructure.retrying_payment_gateway import RetryingPaymentGateway
+
+
+def resilient_payment_gateway(base_url: str) -> PaymentGateway:
+    return CircuitBreakerPaymentGateway(
+        RetryingPaymentGateway(
+            HttpPaymentGateway.for_url(base_url),
+            budget_seconds=3.0,
+            attempt_timeout_seconds=HttpPaymentGateway.ATTEMPT_TIMEOUT_SECONDS,
+        )
+    )
 
 
 @dataclass
@@ -37,7 +51,7 @@ def build_container(
     payment_gateway: PaymentGateway | None = None,
 ) -> Container:
     clock = clock or SystemClock()
-    payment_gateway = payment_gateway or HttpPaymentGateway.for_url(payment_service_url())
+    payment_gateway = payment_gateway or resilient_payment_gateway(payment_service_url())
     pitches = InMemoryPitchRepository()
     reservations = InMemoryReservationRepository()
     calculator = PriceCalculator()

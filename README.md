@@ -140,6 +140,8 @@ src/pitch_booking/
 ├── infrastructure/    adapters that implement the ports
 │   ├── in_memory_repositories.py
 │   ├── http_payment_gateway.py  Adapter / ACL: Payment service HTTP API → PaymentGateway
+│   ├── retrying_payment_gateway.py         Decorator: retry + 3 s time budget
+│   ├── circuit_breaker_payment_gateway.py  Decorator: circuit breaker
 │   ├── clock.py           SystemClock, FixedClock (Clock port)
 │   └── notifications.py   EmailNotifier, AuditLog observers
 ├── api/               delivery layer (MVC)
@@ -171,7 +173,8 @@ docs/
 ├── adr/0003-payment-resilience.md
 ├── domain-model.md        M6: aggregates, bounded contexts, context map, glossary
 ├── adr/0001-architectural-style.md
-└── refactors/001-split-reservation-service.md
+├── refactors/001-split-reservation-service.md
+└── refactors/002-resilience-decorators.md   M10: scenario, evaluation, radon before/after
 ```
 
 ## Sprint A checklist
