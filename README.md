@@ -99,7 +99,8 @@ and fault-injection switches (`PAYMENT_FAILURE_RATE`, `PAYMENT_LATENCY_MS`) are 
 | POST | `/reservations/{id}/cancel` | Cancel (status `CANCELLED`, slot becomes free again) |
 
 Errors return `{"detail": "..."}` with 400 (invalid input), 402 (payment declined),
-403 (not the owner), 404 (not found) or 409 (slot taken / invalid state transition).
+403 (not the owner), 404 (not found), 409 (slot taken / invalid state transition / hold
+expired) or 503 (payment service temporarily unavailable; the reservation stays `PENDING`).
 The frontend shows the `detail` text to the user.
 
 ## How to test
@@ -167,6 +168,7 @@ tests/
 docs/
 ├── api/payment-service.md   M7: Payment service contract
 ├── adr/0002-extract-payment-service.md
+├── adr/0003-payment-resilience.md
 ├── domain-model.md        M6: aggregates, bounded contexts, context map, glossary
 ├── adr/0001-architectural-style.md
 └── refactors/001-split-reservation-service.md

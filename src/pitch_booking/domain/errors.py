@@ -24,3 +24,7 @@ class PaymentDeclinedError(DomainError):
 
 class PermissionDeniedError(DomainError):
     pass
+
+
+class PaymentUnavailableError(DomainError):
+    pass

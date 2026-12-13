@@ -9,6 +9,7 @@ from pitch_booking.domain.errors import (
     InvalidStateTransitionError,
     NotFoundError,
     PaymentDeclinedError,
+    PaymentUnavailableError,
     PermissionDeniedError,
     SlotUnavailableError,
 )
@@ -18,6 +19,7 @@ STATUS_BY_ERROR: dict[type[DomainError], int] = {
     SlotUnavailableError: status.HTTP_409_CONFLICT,
     InvalidStateTransitionError: status.HTTP_409_CONFLICT,
     PaymentDeclinedError: status.HTTP_402_PAYMENT_REQUIRED,
+    PaymentUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
     PermissionDeniedError: status.HTTP_403_FORBIDDEN,
 }
 
