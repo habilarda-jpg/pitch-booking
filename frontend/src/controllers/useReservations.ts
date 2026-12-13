@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { ApiError, errorMessage } from "../models/http";
+import { errorMessage } from "../models/http";
 import { listPitches } from "../models/pitchModel";
-import { getReservation } from "../models/reservationModel";
-import { loadReservationIds, saveReservationIds } from "../models/savedReservations";
+import { listMyReservations } from "../models/reservationModel";
 import type { Reservation } from "../models/types";
 
 const CLOSED = new Set(["CANCELLED", "EXPIRED"]);
@@ -19,32 +18,14 @@ export function useReservations() {
   const [pitchNames, setPitchNames] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [removedCount, setRemovedCount] = useState(0);
 
   const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const ids = loadReservationIds();
     try {
-      const [pitches, results] = await Promise.all([
-        listPitches(),
-        Promise.allSettled(ids.map((id) => getReservation(id))),
-      ]);
+      const [pitches, mine] = await Promise.all([listPitches(), listMyReservations()]);
       setPitchNames(Object.fromEntries(pitches.map((p) => [p.id, p.name])));
-
-      const found: Reservation[] = [];
-      const missing: number[] = [];
-      let firstError: unknown = null;
-      results.forEach((result, index) => {
-        if (result.status === "fulfilled") found.push(result.value);
-        else if (result.reason instanceof ApiError && result.reason.status === 404) missing.push(ids[index]);
-        else firstError ??= result.reason;
-      });
-
-      if (missing.length) saveReservationIds(ids.filter((id) => !missing.includes(id)));
-      setRemovedCount(missing.length);
-      setReservations(found);
-      if (firstError) setError(errorMessage(firstError));
+      setReservations(mine);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -70,8 +51,6 @@ export function useReservations() {
     pitchName,
     loading,
     error,
-    removedCount,
-    dismissRemoved: () => setRemovedCount(0),
     reload,
     replace,
   };

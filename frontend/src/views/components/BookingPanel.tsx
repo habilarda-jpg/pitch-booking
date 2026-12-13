@@ -1,4 +1,6 @@
+import { useAuth } from "../../controllers/useAuth";
 import { MAX_HOURS, type useBooking } from "../../controllers/useBooking";
+import { currentHash, links } from "../../controllers/useRoute";
 import { formatDate, formatPrice, formatTime, plural } from "../format";
 import { Alert, Spinner } from "./Feedback";
 
@@ -6,6 +8,7 @@ type Booking = ReturnType<typeof useBooking>;
 
 export function BookingPanel({ booking }: { booking: Booking }) {
   const { selectedSlot, hours, maxHours, endTime } = booking;
+  const auth = useAuth();
 
   return (
     <aside className="panel booking" aria-labelledby="booking-heading">
@@ -54,18 +57,11 @@ export function BookingPanel({ booking }: { booking: Booking }) {
             )}
           </fieldset>
 
-          <div className="field">
-            <label htmlFor="email">E-mail for the confirmation</label>
-            <input
-              id="email"
-              type="email"
-              required
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={booking.email}
-              onChange={(e) => booking.setEmail(e.target.value)}
-            />
-          </div>
+          {auth.signedIn && (
+            <p className="booking__who">
+              Booking as <strong>{auth.email}</strong>. The confirmation goes to this address.
+            </p>
+          )}
 
           <div className="total">
             <span>Total</span>
@@ -78,15 +74,21 @@ export function BookingPanel({ booking }: { booking: Booking }) {
             </Alert>
           )}
 
-          <button type="submit" className="btn btn--primary btn--block btn--large" disabled={booking.submitting}>
-            {booking.submitting ? (
-              <>
-                <Spinner /> Holding your slot…
-              </>
-            ) : (
-              "Reserve and hold for 15 min"
-            )}
-          </button>
+          {auth.signedIn ? (
+            <button type="submit" className="btn btn--primary btn--block btn--large" disabled={booking.submitting}>
+              {booking.submitting ? (
+                <>
+                  <Spinner /> Holding your slot…
+                </>
+              ) : (
+                "Reserve and hold for 15 min"
+              )}
+            </button>
+          ) : (
+            <a className="btn btn--primary btn--block btn--large" href={links.login(currentHash())}>
+              Sign in to reserve
+            </a>
+          )}
           <button type="button" className="btn btn--ghost btn--block" onClick={booking.clearSelection} disabled={booking.submitting}>
             Clear selection
           </button>

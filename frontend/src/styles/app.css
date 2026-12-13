@@ -389,6 +389,9 @@ main:focus {
 }
 
 input[type="email"],
+input[type="password"],
+input[type="text"],
+input[type="number"],
 input[type="date"],
 input[inputmode="numeric"] {
   min-height: 46px;
@@ -1469,7 +1472,206 @@ input:focus-visible {
   gap: 0.5rem;
 }
 
+.topbar__nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem 1rem;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.account__email {
+  max-width: 16rem;
+  overflow: hidden;
+  color: var(--text-on-ink-muted);
+  font-size: 0.92rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account__button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border: 1px solid rgba(245, 243, 236, 0.35);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-on-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.account__button:hover {
+  border-color: var(--text-on-ink);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-on-ink);
+}
+
+.account__button--primary {
+  border-color: var(--flood);
+  background: var(--flood);
+  color: var(--flood-ink);
+}
+
+.account__button--primary:hover {
+  border-color: var(--flood);
+  background: #c8e64a;
+  color: var(--flood-ink);
+}
+
+.wake {
+  border-bottom: 1px solid var(--warning-line);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.wake__inner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+.wake .spinner {
+  flex: none;
+  border-color: rgba(95, 51, 0, 0.25);
+  border-top-color: var(--warning-text);
+}
+
+.auth {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  gap: 2.5rem;
+  align-items: start;
+}
+
+.auth__title {
+  margin: 0.25rem 0 1.25rem;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(2.4rem, 5vw, 3.6rem);
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+
+.auth__points {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth__points li {
+  padding-left: 1.6rem;
+  background: linear-gradient(var(--pitch), var(--pitch)) left 0.55em / 0.9rem 3px no-repeat;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.auth__card .panel__title {
+  margin-bottom: 1.25rem;
+}
+
+.auth__switch {
+  margin-top: 1.25rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.booking__who {
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--pitch-soft);
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.owner-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.owner-layout .panel__title {
+  margin-bottom: 1.25rem;
+}
+
+.owned-list {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.owned {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.owned__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.owned__name {
+  font-size: 1.35rem;
+  text-transform: uppercase;
+}
+
+.owned__price {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.owned__price .muted {
+  font-weight: 500;
+}
+
+.owned__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.owned__form .field {
+  flex: 1 1 10rem;
+}
+
+.owned .alert {
+  margin-bottom: 0;
+}
+
 @media (max-width: 960px) {
+  .auth,
+  .owner-layout {
+    grid-template-columns: 1fr;
+  }
+
   .hero {
     grid-template-columns: 1fr;
     align-items: start;
@@ -1507,6 +1709,15 @@ input:focus-visible {
 
   .nav {
     justify-content: center;
+  }
+
+  .topbar__nav {
+    justify-content: center;
+    padding-bottom: 0.5rem;
+  }
+
+  .account__email {
+    max-width: 12rem;
   }
 
   .panel {

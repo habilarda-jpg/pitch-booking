@@ -3,7 +3,6 @@ export type ReservationStatus = "PENDING" | "CONFIRMED" | "CANCELLED" | "EXPIRED
 export interface Pitch {
   id: number;
   name: string;
-  owner_id: number;
   hourly_price: string;
 }
 
@@ -30,7 +29,11 @@ export interface Reservation {
 
 export interface NewReservation {
   pitch_id: number;
-  customer_email: string;
   start: string;
   hours: number;
+}
+
+export interface NewPitch {
+  name: string;
+  hourly_price: string;
 }

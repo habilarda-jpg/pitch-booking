@@ -1,8 +1,13 @@
-import type { MouseEvent } from "react";
+import { useEffect, type MouseEvent, type ReactNode } from "react";
 
-import { useRoute, type Route } from "../controllers/useRoute";
-import { useSavedReservationCount } from "../controllers/useSavedReservationCount";
+import { useAuth } from "../controllers/useAuth";
+import { currentHash, links, navigate, useRoute, type Route } from "../controllers/useRoute";
+import { useServerWake } from "../controllers/useServerWake";
+import { Loading } from "./components/Feedback";
 import { NavBar } from "./components/NavBar";
+import { WakeBanner } from "./components/WakeBanner";
+import { LoginPage } from "./pages/LoginPage";
+import { MyPitchesPage } from "./pages/MyPitchesPage";
 import { MyReservationsPage } from "./pages/MyReservationsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PitchDetailPage } from "./pages/PitchDetailPage";
@@ -15,14 +20,15 @@ function skipToContent(event: MouseEvent<HTMLAnchorElement>) {
 
 export function App() {
   const route = useRoute();
-  const reservationCount = useSavedReservationCount();
+  const waking = useServerWake();
 
   return (
     <>
       <a className="skip-link" href="#main" onClick={skipToContent}>
         Skip to content
       </a>
-      <NavBar route={route} reservationCount={reservationCount} />
+      <NavBar route={route} />
+      {waking && <WakeBanner />}
       <main id="main" className="container" tabIndex={-1}>
         <Page route={route} />
       </main>
@@ -43,8 +49,40 @@ function Page({ route }: { route: Route }) {
     case "pitch":
       return <PitchDetailPage key={route.pitchId} pitchId={route.pitchId} />;
     case "reservations":
-      return <MyReservationsPage />;
+      return (
+        <SignedIn>
+          <MyReservationsPage />
+        </SignedIn>
+      );
+    case "myPitches":
+      return (
+        <SignedIn>
+          <MyPitchesPage />
+        </SignedIn>
+      );
+    case "login":
+      return <LoginRoute next={route.next} />;
     case "notFound":
       return <NotFoundPage />;
   }
+}
+
+function SignedIn({ children }: { children: ReactNode }) {
+  const auth = useAuth();
+  if (auth.status === "loading") return <Loading label="Checking your session…" />;
+  if (!auth.signedIn) return <LoginPage expired={auth.expired} onSignedIn={() => undefined} next={currentHash()} />;
+  return <>{children}</>;
+}
+
+function LoginRoute({ next }: { next: string | null }) {
+  const auth = useAuth();
+  const target = next ?? links.reservations;
+
+  useEffect(() => {
+    if (auth.signedIn) navigate(target);
+  }, [auth.signedIn, target]);
+
+  if (auth.status === "loading") return <Loading label="Checking your session…" />;
+  if (auth.signedIn) return <Loading label="Signed in, taking you back…" />;
+  return <LoginPage expired={auth.expired} onSignedIn={() => undefined} next={target} />;
 }

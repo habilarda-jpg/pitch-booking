@@ -1,8 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 
-import { ApiError, errorMessage } from "../models/http";
+import { ApiError, errorMessage, isUnauthorized } from "../models/http";
 import { createReservation } from "../models/reservationModel";
-import { loadEmail, rememberReservation, saveEmail } from "../models/savedReservations";
 import { isPast } from "../models/time";
 import type { Reservation, Slot } from "../models/types";
 
@@ -15,7 +14,6 @@ export function isBookable(slot: Slot): boolean {
 export function useBooking(pitchId: number, slots: Slot[], reloadSlots: () => void) {
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
   const [hours, setHours] = useState(1);
-  const [email, setEmail] = useState(loadEmail);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Reservation | null>(null);
@@ -59,17 +57,14 @@ export function useBooking(pitchId: number, slots: Slot[], reloadSlots: () => vo
     try {
       const reservation = await createReservation({
         pitch_id: pitchId,
-        customer_email: email.trim(),
         start: selectedSlot.start,
         hours,
       });
-      rememberReservation(reservation.id);
-      saveEmail(email.trim());
       setCreated(reservation);
       setSelectedStart(null);
       reloadSlots();
     } catch (e) {
-      setError(errorMessage(e));
+      setError(isUnauthorized(e) ? "Your session has expired. Please sign in again to book." : errorMessage(e));
       if (e instanceof ApiError && e.status === 409) reloadSlots();
     } finally {
       setSubmitting(false);
@@ -82,8 +77,6 @@ export function useBooking(pitchId: number, slots: Slot[], reloadSlots: () => vo
     hours: Math.min(hours, maxHours),
     setHours,
     maxHours,
-    email,
-    setEmail,
     total,
     endTime,
     submitting,

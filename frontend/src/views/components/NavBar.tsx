@@ -1,14 +1,10 @@
-import { links, type Route } from "../../controllers/useRoute";
+import { useAuth } from "../../controllers/useAuth";
+import { currentHash, links, type Route } from "../../controllers/useRoute";
 import { Logo } from "./Logo";
 
-interface NavBarProps {
-  route: Route;
-  reservationCount: number;
-}
-
-export function NavBar({ route, reservationCount }: NavBarProps) {
-  const onPitches = route.name === "pitches" || route.name === "pitch";
-  const onReservations = route.name === "reservations";
+export function NavBar({ route }: { route: Route }) {
+  const auth = useAuth();
+  const current = (active: boolean) => (active ? "page" : undefined);
 
   return (
     <header className="topbar">
@@ -19,24 +15,46 @@ export function NavBar({ route, reservationCount }: NavBarProps) {
             Pitch<span className="brand__accent">Booking</span>
           </span>
         </a>
-        <nav aria-label="Main">
+        <nav aria-label="Main" className="topbar__nav">
           <ul className="nav">
             <li>
-              <a className="nav__link" href={links.pitches} aria-current={onPitches ? "page" : undefined}>
+              <a
+                className="nav__link"
+                href={links.pitches}
+                aria-current={current(route.name === "pitches" || route.name === "pitch")}
+              >
                 Pitches
               </a>
             </li>
             <li>
-              <a className="nav__link" href={links.reservations} aria-current={onReservations ? "page" : undefined}>
+              <a className="nav__link" href={links.reservations} aria-current={current(route.name === "reservations")}>
                 My reservations
-                {reservationCount > 0 && (
-                  <span className="nav__count" aria-label={`, ${reservationCount} saved`}>
-                    {reservationCount}
-                  </span>
-                )}
+              </a>
+            </li>
+            <li>
+              <a className="nav__link" href={links.myPitches} aria-current={current(route.name === "myPitches")}>
+                My pitches
               </a>
             </li>
           </ul>
+          <div className="account" aria-label="Account">
+            {auth.signedIn && (
+              <>
+                <span className="account__email" title={auth.email ?? undefined}>
+                  <span className="visually-hidden">Signed in as </span>
+                  {auth.email}
+                </span>
+                <button type="button" className="account__button" onClick={auth.signOut}>
+                  Sign out
+                </button>
+              </>
+            )}
+            {auth.status === "signedOut" && route.name !== "login" && (
+              <a className="account__button account__button--primary" href={links.login(currentHash())}>
+                Sign in
+              </a>
+            )}
+          </div>
         </nav>
       </div>
     </header>

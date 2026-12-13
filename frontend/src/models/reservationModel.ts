@@ -22,3 +22,7 @@ export function payReservation(reservationId: number, cardNumber: string): Promi
 export function cancelReservation(reservationId: number): Promise<Reservation> {
   return request<Reservation>(`/reservations/${reservationId}/cancel`, { method: "POST" });
 }
+
+export function listMyReservations(): Promise<Reservation[]> {
+  return request<Reservation[]>("/me/reservations");
+}

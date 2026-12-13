@@ -1,3 +1,4 @@
+import { useAuth } from "../../controllers/useAuth";
 import { useReservations } from "../../controllers/useReservations";
 import { links } from "../../controllers/useRoute";
 import { Alert, EmptyState, Loading } from "../components/Feedback";
@@ -5,11 +6,12 @@ import { ReservationTicket } from "../components/ReservationTicket";
 
 export function MyReservationsPage() {
   const state = useReservations();
+  const auth = useAuth();
 
   return (
     <>
       <header className="page-header">
-        <p className="eyebrow">Saved on this device</p>
+        <p className="eyebrow">Signed in as {auth.email}</p>
         <h1>My reservations</h1>
         <p className="muted">Pay a held slot within 15 minutes to confirm it, or cancel if your plans change.</p>
       </header>
@@ -17,18 +19,11 @@ export function MyReservationsPage() {
       {state.loading && <Loading label="Loading your reservations…" />}
 
       {!state.loading && state.error && (
-        <Alert kind="error" title="Some reservations couldn't be loaded">
+        <Alert kind="error" title="Your reservations couldn't be loaded">
           <p>{state.error}</p>
           <button type="button" className="btn btn--secondary btn--small" onClick={() => void state.reload()}>
             Try again
           </button>
-        </Alert>
-      )}
-
-      {!state.loading && state.removedCount > 0 && (
-        <Alert kind="info" onDismiss={state.dismissRemoved}>
-          {state.removedCount} saved reservation{state.removedCount > 1 ? "s were" : " was"} not found on the server
-          and removed from this list. The demo backend keeps data in memory, so a restart clears it.
         </Alert>
       )}
 
