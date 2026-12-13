@@ -2,7 +2,7 @@
 
 Copy this file (and this whole `reports/` folder) into your own project repository at
 `<your-repo>/reports/README.md`, and fill it out as your project progresses. Replace each
-answer placeholder with your actual answer: don't rename headings or remove
+`--- answer here ---` placeholder with your actual answer: don't rename headings or remove
 questions, since this file may be scraped/validated automatically.
 
 For any question asking for a screenshot or diagram, save the image under `reports/figures/` and
@@ -447,14 +447,12 @@ The number moved for each unit. To be honest about the totals: summed complexity
 
 **Habil Arda Koyunlu (single member):** did all parts. That covers the topic and design brief, the architecture and pattern choices, the domain model and bounded contexts, the Booking API and the Payment service, the resilience design and M10 evaluation, the tests, the React client, the ADRs, the C4 diagrams and this report.
 
-**Generative AI usage:** we used Claude (Claude Code) in two ways:
+**Generative AI usage:** I used Claude (Claude Code) in two ways:
 
 1. To **design the web UI** (visual direction, layout, styling).
 2. To **assist with implementing code and drafting documentation** (ADRs, refactor write-ups and this report), always under my direction.
 
 I chose the topic, the architecture (hexagonal model with an MVC delivery layer, and the Booking/Payment split), the patterns and the resilience policies, and I made the design decisions and trade-offs. I reviewed the generated code and text, ran the test suite and the manual end-to-end flows, and corrected the output where needed.
-
-TODO(Arda): adjust the wording of this answer before submitting.
 
 ### Question 19: Extras
 
