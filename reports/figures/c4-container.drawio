@@ -1,65 +1,84 @@
 <mxfile host="app.diagrams.net" type="device">
   <diagram id="c4-container" name="C4 Container">
-    <mxGraphModel dx="1600" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1640" pageHeight="700" math="0" shadow="0">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1640" pageHeight="1020" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <mxCell id="title" value="&lt;b&gt;C4 Level 2 – Containers: Pitch Booking System and Payment Service&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" vertex="1" parent="1">
-          <mxGeometry x="40" y="20" width="800" height="30" as="geometry" />
+        <mxCell id="title" value="&lt;b&gt;C4 Level 2 – Containers: Pitch Booking System, Payment Service, Supabase&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="900" height="30" as="geometry" />
         </mxCell>
         <mxCell id="customer" value="&lt;b&gt;Customer&lt;/b&gt;&lt;br&gt;[Person]" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;whiteSpace=wrap;" vertex="1" parent="1">
-          <mxGeometry x="80" y="200" width="40" height="80" as="geometry" />
+          <mxGeometry x="70" y="190" width="40" height="80" as="geometry" />
         </mxCell>
         <mxCell id="owner" value="&lt;b&gt;Pitch owner&lt;/b&gt;&lt;br&gt;[Person]" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;whiteSpace=wrap;" vertex="1" parent="1">
-          <mxGeometry x="80" y="430" width="40" height="80" as="geometry" />
+          <mxGeometry x="70" y="380" width="40" height="80" as="geometry" />
         </mxCell>
         <mxCell id="boundary" value="Pitch Booking System [Software System]" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
-          <mxGeometry x="230" y="110" width="850" height="460" as="geometry" />
+          <mxGeometry x="200" y="100" width="880" height="500" as="geometry" />
         </mxCell>
-        <mxCell id="spa" value="&lt;b&gt;Web client (SPA)&lt;/b&gt;&lt;br&gt;[Container: React 19, TypeScript, Vite, :5173]&lt;br&gt;&lt;br&gt;MVC client: models/ (types + HTTP calls), controllers/ (hooks), views/ (pages, components). Slot grid, booking panel, hold countdown, pay / retry / cancel." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
-          <mxGeometry x="270" y="170" width="270" height="170" as="geometry" />
+        <mxCell id="spa" value="&lt;b&gt;Web client (SPA)&lt;/b&gt;&lt;br&gt;[Container: React 19, TypeScript, Vite; static site on Vercel, :5173 locally]&lt;br&gt;&lt;br&gt;MVC client. models/: HTTP calls with the bearer token, auth model (Supabase via supabase-js, or dev login), cold-start tracker. controllers/: hooks (useAuth, useBooking, …). views/: sign-in, pitches, slots, My reservations, My pitches, waking-up banner." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="240" y="150" width="290" height="230" as="geometry" />
         </mxCell>
-        <mxCell id="api" value="&lt;b&gt;Booking API&lt;/b&gt;&lt;br&gt;[Container: Python 3.12, FastAPI, Uvicorn, :8000]&lt;br&gt;&lt;br&gt;MVC delivery: controllers/ (pitch, reservation) + views/ (JSON view models).&lt;br&gt;Model = hexagon: application/ use cases + ports, domain/ (Reservation aggregate, State, Strategy, Factory), infrastructure/ adapters.&lt;br&gt;In-memory repositories (store), Clock, e-mail / audit observers.&lt;br&gt;Payment adapter chain: CircuitBreaker → Retry (3 s budget) → HTTP (1 s timeout)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
-          <mxGeometry x="720" y="150" width="320" height="250" as="geometry" />
-        </mxCell>
-        <mxCell id="store" value="&lt;b&gt;Booking store&lt;/b&gt;&lt;br&gt;[In-memory repositories,&lt;br&gt;inside the Booking API process]&lt;br&gt;Pitches, reservations" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
-          <mxGeometry x="780" y="440" width="200" height="100" as="geometry" />
-        </mxCell>
-        <mxCell id="payboundary" value="Payment Service [Software System, separate deployment]" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
-          <mxGeometry x="1240" y="110" width="360" height="460" as="geometry" />
-        </mxCell>
-        <mxCell id="payapi" value="&lt;b&gt;Payment API&lt;/b&gt;&lt;br&gt;[Container: Python 3.12, FastAPI, Uvicorn, :8001]&lt;br&gt;&lt;br&gt;controllers/ + views/ (MVC), PaymentProcessor (idempotency), FakeBank (approve / decline), fault injection for demos (PAYMENT_FAILURE_RATE, PAYMENT_LATENCY_MS)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
-          <mxGeometry x="1270" y="170" width="300" height="190" as="geometry" />
-        </mxCell>
-        <mxCell id="paystore" value="&lt;b&gt;Payment store&lt;/b&gt;&lt;br&gt;[In-memory, own store]&lt;br&gt;Payments by id and idempotency key; card last 4 + fingerprint only" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=11;" vertex="1" parent="1">
-          <mxGeometry x="1320" y="420" width="200" height="110" as="geometry" />
-        </mxCell>
-        <mxCell id="e1" value="Uses&lt;br&gt;[HTTPS, browser]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;" edge="1" parent="1" source="customer" target="spa">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e2" value="Registers pitches, changes prices&lt;br&gt;[HTTP/JSON: POST /pitches,&lt;br&gt;PATCH /pitches/{id}/price]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0;entryY=0.75;entryDx=0;entryDy=0;" edge="1" parent="1" source="owner" target="api">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e3" value="Calls REST API&lt;br&gt;[HTTP/JSON, CORS:&lt;br&gt;GET /pitches, /slots,&lt;br&gt;POST /reservations, /pay, /cancel]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0;entryY=0.3;entryDx=0;entryDy=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" edge="1" parent="1" source="spa" target="api">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e4" value="Reads / writes&lt;br&gt;[in-process, Repository port]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;" edge="1" parent="1" source="api" target="store">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e5" value="Charges card&lt;br&gt;[HTTP/JSON: POST /v1/payments,&lt;br&gt;Idempotency-Key: reservation-{id}]&lt;br&gt;timeout 1 s · retry ×3 backoff · 3 s budget&lt;br&gt;· circuit breaker (3 failures, 30 s)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="api" target="payapi">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e6" value="Reads / writes&lt;br&gt;[in-process]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;" edge="1" parent="1" source="payapi" target="paystore">
-          <mxGeometry relative="1" as="geometry" />
+        <mxCell id="api" value="&lt;b&gt;Booking API&lt;/b&gt;&lt;br&gt;[Container: Python 3.12, FastAPI, Uvicorn; Render free web service, :8000 locally]&lt;br&gt;&lt;br&gt;MVC delivery: controllers/ (pitch, reservation, me, health) + views/. CurrentUser dependency reads Authorization: Bearer → TokenVerifier port.&lt;br&gt;Model = hexagon: application/ use cases + ports, domain/ (Reservation aggregate, State, Strategy, Factory).&lt;br&gt;infrastructure/: SupabaseTokenVerifier / DevTokenVerifier, Postgres or in-memory repositories, UnitOfWork (pitch row lock), payment chain CircuitBreaker → Retry (3 s) → HTTP (1 s)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="690" y="140" width="360" height="300" as="geometry" />
         </mxCell>
         <mxCell id="email" value="&lt;b&gt;E-mail system&lt;/b&gt;&lt;br&gt;[mock: EmailNotifier outbox]" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;dashed=1;fontSize=11;" vertex="1" parent="1">
-          <mxGeometry x="300" y="460" width="210" height="60" as="geometry" />
+          <mxGeometry x="760" y="500" width="220" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="e7" value="Reservation e-mails&lt;br&gt;[Observer, mock]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;dashed=1;exitX=0;exitY=0.85;exitDx=0;exitDy=0;" edge="1" parent="1" source="api" target="email">
+        <mxCell id="payboundary" value="Payment Service [Software System, separate deployment on Render]" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="100" width="400" height="360" as="geometry" />
+        </mxCell>
+        <mxCell id="payapi" value="&lt;b&gt;Payment API&lt;/b&gt;&lt;br&gt;[Container: Python 3.12, FastAPI, Uvicorn; Render free web service, :8001 locally]&lt;br&gt;&lt;br&gt;controllers/ + views/ (MVC), PaymentProcessor (idempotency), FakeBank (approve / decline), PostgresPaymentStore or in-memory store, fault injection (PAYMENT_FAILURE_RATE, PAYMENT_LATENCY_MS)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="150" width="320" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="supaboundary" value="Supabase [external, managed: Identity context + database]" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="200" y="660" width="1400" height="270" as="geometry" />
+        </mxCell>
+        <mxCell id="auth" value="&lt;b&gt;Supabase Auth&lt;/b&gt;&lt;br&gt;[Container: managed identity service]&lt;br&gt;&lt;br&gt;Users, e-mail + password, sessions with refresh. Issues JWT access tokens (sub = user id, email, aud = authenticated); publishes its public signing keys (JWKS)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="240" y="700" width="330" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="bookingdb" value="&lt;b&gt;Schema booking&lt;/b&gt;&lt;br&gt;[Postgres, owned by Booking API]&lt;br&gt;pitches (owner_id = user id), reservations (customer_id, status, created_at, expires_at; exclusion constraint against overlap)&lt;br&gt;RLS on, no policies" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="720" y="700" width="300" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="paymentdb" value="&lt;b&gt;Schema payment&lt;/b&gt;&lt;br&gt;[Postgres, owned by Payment Service]&lt;br&gt;payments (unique idempotency key, card last 4 + fingerprint only)&lt;br&gt;RLS on, no policies" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1260" y="700" width="280" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="Uses&lt;br&gt;[HTTPS, browser]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0;entryY=0.35;entryDx=0;entryDy=0;" edge="1" parent="1" source="customer" target="spa">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="legend" value="Legend: blue = containers of the system in scope · grey = Payment Service (separately deployable) and other systems · dashed box = system boundary · dashed line = simulated" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#666666;" vertex="1" parent="1">
-          <mxGeometry x="40" y="610" width="1000" height="20" as="geometry" />
+        <mxCell id="e2" value="Uses &quot;My pitches&quot;&lt;br&gt;[HTTPS, browser]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" edge="1" parent="1" source="owner" target="spa">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="&lt;b&gt;1.&lt;/b&gt; Sign up / sign in, refresh session&lt;br&gt;[supabase-js over HTTPS, anon key]&lt;br&gt;→ access token" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.4;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="spa" target="auth">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="&lt;b&gt;2.&lt;/b&gt; REST calls with&lt;br&gt;Authorization: Bearer &amp;lt;token&amp;gt;&lt;br&gt;[HTTP/JSON, CORS: ALLOWED_ORIGINS]&lt;br&gt;401 → back to sign-in" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.25;entryDx=0;entryDy=0;" edge="1" parent="1" source="spa" target="api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" value="&lt;b&gt;3.&lt;/b&gt; Verifies the token: signature (JWKS&lt;br&gt;or JWT secret), expiry, audience&lt;br&gt;→ user id + e-mail" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=0;exitY=0.85;exitDx=0;exitDy=0;entryX=0.85;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="api" target="auth">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="&lt;b&gt;4.&lt;/b&gt; SQL over TLS, session pooler&lt;br&gt;[psycopg pool 1–3]; create reservation =&lt;br&gt;one transaction with SELECT … FOR UPDATE" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="api" target="bookingdb">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="870" y="470" />
+              <mxPoint x="1110" y="470" />
+              <mxPoint x="1110" y="640" />
+              <mxPoint x="870" y="640" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e5" value="Charges card&lt;br&gt;[HTTP/JSON: POST /v1/payments,&lt;br&gt;Idempotency-Key: reservation-{id}]&lt;br&gt;timeout 1 s · retry ×3 · 3 s budget&lt;br&gt;· circuit breaker (3 failures, 30 s)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="api" target="payapi">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="SQL over TLS&lt;br&gt;[psycopg pool 1–2]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="payapi" target="paymentdb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="Reservation e-mails&lt;br&gt;[Observer, mock]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;dashed=1;exitX=0.25;exitY=1;exitDx=0;exitDy=0;" edge="1" parent="1" source="api" target="email">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value="Legend: blue = containers of the system in scope · grey = Payment Service, Supabase and other systems · dashed box = system boundary · dashed line = simulated · 1–4 = login and token flow. Without Supabase configuration the API uses in-memory repositories and the dev login (token dev:&amp;lt;email&amp;gt;)." style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#666666;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="40" y="950" width="1400" height="40" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

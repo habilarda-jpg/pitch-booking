@@ -1,7 +1,13 @@
 # Pitch Booking – Halı Saha Rezervasyon Sistemi
 
 Course project for **Software Design and Architecture**: Sprint A (Modules 1–5) and
-Sprint B (Modules 6–10). The final report is [`reports/README.md`](reports/README.md).
+Sprint B (Modules 6–10), extended with real accounts and storage on **Supabase**
+(Postgres + Supabase Auth) and a public deployment (SPA on **Vercel**, both APIs on
+**Render**). The final report is [`reports/README.md`](reports/README.md).
+
+Without any configuration everything still runs locally **in memory** with a
+**development login**, and all tests run offline. Supabase is switched on only by
+environment variables (see *Configuration*).
 
 ## Design brief
 
@@ -15,22 +21,25 @@ their pitches and prices.
 
 | Actor | Use case |
 |---|---|
+| Customer / owner | Create an account, sign in and out |
 | Customer | Browse pitches |
 | Customer | See the free hourly slots of a pitch for a date, with the price of each slot |
 | Customer | Reserve one or more consecutive hours (reservation starts as *Pending*) |
 | Customer | Pay for a reservation through the separate Payment service (*Pending → Confirmed*) |
 | Customer | An unpaid reservation is held for 15 minutes, then expires and frees the slot (*Pending → Expired*) |
 | Customer | Cancel a reservation (*Pending/Confirmed → Cancelled*, the slot is freed) |
-| Pitch owner | Register a pitch and change its hourly price (only the owner may) |
+| Customer | See *my reservations* on any device (only their own) |
+| Pitch owner | Register a pitch and change its hourly price (only the owner may), see *my pitches* |
 
 **Key quality attributes**
 
 | Attribute | How it is addressed |
 |---|---|
-| **Consistency: no double booking** | Every reservation is checked against active reservations for overlap on the server (`Reservation.overlaps`, `ReservationService.create_reservation`). Cancelled reservations release their slot. The UI never decides availability. |
+| **Consistency: no double booking** | Every reservation is checked against active reservations for overlap on the server (`Reservation.overlaps`, `ReservationService.create_reservation`). The check and the insert run in one transaction that locks the pitch (`UnitOfWork`: `SELECT … FOR UPDATE` in Postgres, a per-pitch lock in memory), backed by a Postgres exclusion constraint. Cancelled and expired reservations release their slot. The UI never decides availability. |
+| **Security: users only act on their own data** | Supabase Auth issues JWTs; the API verifies signature, expiry and audience (`TokenVerifier`). Owner and customer come from the token, never from the request body. Other users' reservations are 404, other owners' prices 403. Tables have Row Level Security with no public policies. |
 | **Correct lifecycle** | The State pattern only allows valid transitions. A cancelled reservation can never be paid, and the card is not charged unless the transition is allowed. |
 | **Modifiability** | Hexagonal layers and ports. New tariffs (Strategy), payment providers (Adapter), storage (Repository) or notification channels (Observer) are added as new classes. |
-| **Testability** | The domain and use cases have no framework or I/O dependencies, so pytest runs fast without a server or database. |
+| **Testability** | The domain and use cases have no framework, vendor or I/O dependencies (enforced by `tests/test_architecture.py`), so pytest runs fast without a server, database or network. Postgres integration tests run only when `TEST_DATABASE_URL` is set. |
 | **Availability of booking during a payment outage** | Payment is a separate service behind a timeout, a retry with a 3 s budget and a circuit breaker. Browsing and booking never call it; paying returns a clear 503 within 3 s and the reservation stays pending (ADR 0003, refactor 002). |
 | **Usability and accessibility** | Clear slot grid, prices on every slot, status badges, friendly error messages taken from the API, confirmation before cancelling, keyboard focus styles, labelled inputs, WCAG AA contrast. |
 
@@ -38,8 +47,10 @@ Pricing: weekday 09–18 = base price · weekday 18–24 = base × 1.3 (peak) ·
 Opening hours are 09:00–24:00, and a reservation is 1–3 whole hours long.
 
 Tech: Python 3.12, [uv](https://docs.astral.sh/uv/), FastAPI, Uvicorn, Pydantic, httpx,
-pytest, radon · Vite, React 19, TypeScript, plain CSS. There is no real database yet; each
-service keeps its data in memory, which is lost when it restarts.
+psycopg 3 (+ pool), PyJWT, pytest, radon · Vite, React 19, TypeScript, supabase-js, plain
+CSS · Supabase (Postgres, Auth), Render, Vercel. Without `DATABASE_URL` /
+`PAYMENT_DATABASE_URL` each service keeps its data in memory, which is lost when it
+restarts.
 
 ## How to run
 
@@ -79,9 +90,55 @@ npm run dev
 
 Open <http://localhost:5173>. The frontend calls the API at `http://localhost:8000` by
 default. To use another address, copy `frontend/.env.example` to `frontend/.env.local`
-and change `VITE_API_URL`. The backend allows CORS from `http://localhost:5173` only.
+and change `VITE_API_URL`. The backend allows CORS from `http://localhost:5173` unless
+`ALLOWED_ORIGINS` says otherwise.
+
+**Signing in (development login).** With no Supabase configuration the sign-in page asks
+only for an e-mail address and signs you in as that user (the browser sends the token
+`dev:<email>`). Two demo pitches are seeded and belong to `kadikoy.owner@example.com`
+and `besiktas.owner@example.com`: sign in as one of them to change that pitch's price
+under *My pitches*, or as anyone else to see the 403. The development login is refused
+when `APP_ENV=production`.
 
 Production build of the frontend: `npm run build` (output goes to `frontend/dist/`).
+
+### Run against Supabase
+
+Create the Supabase project and run `db/migrations/*.sql` as described in
+[`docs/deployment.md`](docs/deployment.md) §1, copy `.env.example` to `.env` and
+`frontend/.env.example` to `frontend/.env.local`, fill in the values, then start the
+services with the env file:
+
+```powershell
+uv run --env-file .env python -m uvicorn payment_service.app:app --port 8001
+uv run --env-file .env python -m uvicorn pitch_booking.api.app:app --port 8000 --reload
+cd frontend; npm run dev
+```
+
+The sign-in page now uses Supabase Auth (e-mail + password, sign-up with confirmation).
+Deploying to Render and Vercel is described step by step in `docs/deployment.md`.
+
+### Configuration
+
+All backend configuration is read in one place per service: `Settings` in
+`src/pitch_booking/bootstrap.py` and `store_from_env` in `src/payment_service/app.py`.
+
+| Variable | Service | Effect when unset |
+|---|---|---|
+| `DATABASE_URL` | booking API | in-memory repositories, two demo pitches seeded |
+| `PAYMENT_DATABASE_URL` | payment | in-memory payment store |
+| `SUPABASE_URL` | booking API | development login (`dev:<email>` tokens) |
+| `SUPABASE_JWT_SECRET` | booking API | tokens are verified with the project's public signing keys (JWKS from `SUPABASE_URL`) |
+| `ALLOWED_ORIGINS` (comma-separated) | booking API | `http://localhost:5173`, `http://127.0.0.1:5173` |
+| `PAYMENT_SERVICE_URL` | booking API | `http://localhost:8001` |
+| `APP_ENV` | both | `development`. With `production` the services refuse to start without a database URL (and, for the API, without `SUPABASE_URL`) |
+| `PAYMENT_FAILURE_RATE`, `PAYMENT_LATENCY_MS` | payment | no injected faults |
+| `VITE_API_URL` | frontend | `http://localhost:8000` |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | frontend | development login screen |
+| `VITE_PAYMENT_URL` | frontend | `http://localhost:8001` for a local API; only used to wake the service |
+
+Real values live in `.env` and `frontend/.env.local`, which git ignores. Only the
+`.env.example` files are committed.
 
 Test cards: `4242 4242 4242 4242` is approved and `4000 0000 0000 0002` is declined.
 Any 16-digit card ending in `0002` is declined. The payment service contract, test cards
@@ -90,21 +147,29 @@ and fault-injection switches (`PAYMENT_FAILURE_RATE`, `PAYMENT_LATENCY_MS`) are 
 
 ### API endpoints
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/pitches` | List pitches |
-| POST | `/pitches` | Owner registers a pitch |
-| PATCH | `/pitches/{id}/price` | Owner changes the hourly price |
-| GET | `/pitches/{id}/slots?day=2026-11-02` | Hourly slots, prices and availability |
-| POST | `/reservations` | Create a reservation (status `PENDING`) |
-| GET | `/reservations/{id}` | Reservation details |
-| POST | `/reservations/{id}/pay` | Pay through the payment service, which sets status `CONFIRMED` |
-| POST | `/reservations/{id}/cancel` | Cancel (status `CANCELLED`, slot becomes free again) |
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/health` | public | Liveness check (used by Render and to wake the service) |
+| GET | `/pitches` | public | List pitches |
+| GET | `/pitches/{id}/slots?day=2026-11-02` | public | Hourly slots, prices and availability |
+| POST | `/pitches` | bearer | Register a pitch; the caller becomes its owner. Body `{name, hourly_price}` |
+| PATCH | `/pitches/{id}/price` | bearer, owner | Change the hourly price. Body `{hourly_price}` |
+| POST | `/reservations` | bearer | Create a reservation (status `PENDING`) for the caller. Body `{pitch_id, start, hours}` |
+| GET | `/reservations/{id}` | bearer, own | Reservation details |
+| POST | `/reservations/{id}/pay` | bearer, own | Pay through the payment service, which sets status `CONFIRMED` |
+| POST | `/reservations/{id}/cancel` | bearer, own | Cancel (status `CANCELLED`, slot becomes free again) |
+| GET | `/me/reservations` | bearer | The caller's reservations |
+| GET | `/me/pitches` | bearer | The caller's pitches |
 
-Errors return `{"detail": "..."}` with 400 (invalid input), 402 (payment declined),
-403 (not the owner), 404 (not found), 409 (slot taken / invalid state transition / hold
-expired) or 503 (payment service temporarily unavailable; the reservation stays `PENDING`).
-The frontend shows the `detail` text to the user.
+*bearer* = `Authorization: Bearer <token>`: a Supabase access token, or `dev:<email>` in
+development mode. The user id and e-mail come only from the verified token; `owner_id`
+and `customer_email` are not accepted in request bodies any more.
+
+Errors return `{"detail": "..."}` with 400 (invalid input), 401 (missing, invalid or
+expired token), 402 (payment declined), 403 (not the pitch owner), 404 (not found, or a
+reservation of another user), 409 (slot taken / invalid state transition / hold expired)
+or 503 (payment service temporarily unavailable; the reservation stays `PENDING`).
+The frontend shows the `detail` text to the user and sends the user back to sign-in on 401.
 
 ## How to test
 
@@ -119,15 +184,29 @@ uv run python -m pytest
 | `tests/test_slot_availability.py` | Daily slots, booked or cancelled slots, overlap, opening-hours validation |
 | `tests/test_reservation_service.py` | Use cases, payment through the gateway port, observers, owner-only price change |
 | `tests/test_hold_expiry.py` | 15-minute hold: expiry boundary, expired hold frees the slot, cannot pay or cancel an expired hold (409), confirmed never expires |
-| `tests/test_api.py` | End-to-end HTTP flow, error → status-code mapping, CORS for the Vite origin |
+| `tests/test_api.py` | End-to-end HTTP flow with dev tokens, error → status-code mapping, 401 on every protected endpoint, 404 for other users' reservations, 403 for other owners' prices, `/me/*`, user taken from the token not the body, CORS from settings |
+| `tests/test_auth.py` | `DevTokenVerifier`; `SupabaseTokenVerifier` with locally signed HS256 and ES256 JWTs (expired, wrong audience/issuer/signature, `alg: none`, no e-mail); settings parsing; production refuses dev login and in-memory storage |
+| `tests/test_storage.py` | Overlap check and insert run inside the pitch transaction; 12 concurrent bookings → exactly one; adapter selection from `DATABASE_URL` / `PAYMENT_DATABASE_URL`; seeding only in memory |
+| `tests/test_postgres.py` | **Skipped unless `TEST_DATABASE_URL` is set.** Postgres repositories and payment store round trips, lazy expiry written back, concurrent double booking across two pools, exclusion constraint, RLS on with no policies |
+| `tests/test_deployment_config.py` | `render.yaml` (free plan, health checks, `APP_ENV=production`, secrets `sync: false`), `vercel.json`, empty secrets in `.env.example`, `/health` |
 | `tests/test_payment_service.py` | Payment API contract: 201 / 402 / 409 / 422 / 404, idempotent replay, health, card data not stored, fault injection |
 | `tests/test_http_payment_gateway.py` | Booking → Payment over real HTTP semantics (TestClient and `MockTransport`): kuruş, idempotency key, decline mapping, env URL |
 | `tests/test_payment_resilience.py` | Timeout/5xx/connection mapping, retry with backoff, no retry on 402, 3 s budget, breaker open / half-open / close, 503 with reservation still pending, decorator composition |
-| `tests/test_architecture.py` | Dependency rule: domain and application import no outer layer; controllers import no domain or infrastructure |
+| `tests/test_architecture.py` | Dependency rule: domain and application import no outer layer, no framework and no vendor library (`jwt`, `psycopg`, `supabase`) and contain no SQL; vendor libraries only in `infrastructure/`; each service's SQL names only its own schema; controllers import no domain or infrastructure; `@supabase/` only in `frontend/src/models/` |
 
 Tests use fakes instead of real time and network: `FixedClock` for hold expiry,
 `FakeTime` for backoff and breaker cooldown, `FakePaymentGateway` (`tests/fakes.py`) and
-`httpx.MockTransport` for the payment call.
+`httpx.MockTransport` for the payment call, dev tokens instead of Supabase, and locally
+signed JWTs for the Supabase verifier. `tests/conftest.py` removes the deployment
+variables (`DATABASE_URL`, `SUPABASE_URL`, …) from the environment, so a configured shell
+cannot make the normal test run touch a real service.
+
+Postgres integration tests (they **truncate** the tables, so use a throwaway database):
+
+```powershell
+$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/postgres"
+uv run python -m pytest -m postgres
+```
 
 Complexity (M10): `uv run python -m radon cc -s src/pitch_booking/infrastructure/` and
 `uv run python -m radon mi -s src/pitch_booking/infrastructure/`.
@@ -143,45 +222,58 @@ src/pitch_booking/
 │   ├── reservation.py     Reservation entity + State pattern
 │   ├── pricing.py         Strategy pattern + PriceCalculator
 │   ├── slot.py            Slot value object, OpeningHours
+│   ├── user.py            UserId (the only thing Booking knows about a user)
 │   ├── factories.py       SlotFactory, ReservationFactory
 │   ├── events.py          ReservationCreated / Confirmed / Cancelled
 │   └── errors.py          Domain exceptions
 ├── application/       use cases + ports (interfaces)
-│   ├── ports.py           Repository, PaymentGateway, ReservationObserver interfaces
+│   ├── ports.py           Repository, UnitOfWork, PaymentGateway, Clock, ReservationObserver,
+│   │                      TokenVerifier + AuthenticatedUser
 │   ├── reservation_service.py
 │   ├── availability_service.py
 │   ├── pitch_service.py
 │   └── event_publisher.py Observer subject
 ├── infrastructure/    adapters that implement the ports
-│   ├── in_memory_repositories.py
+│   ├── in_memory_repositories.py, in_memory_unit_of_work.py   default, no configuration
+│   ├── postgres_database.py      psycopg connection pool + per-request transaction
+│   ├── postgres_repositories.py  Postgres repositories + PostgresUnitOfWork (FOR UPDATE)
+│   ├── supabase_token_verifier.py  ACL: Supabase JWT → AuthenticatedUser (JWKS or secret)
+│   ├── dev_token_verifier.py       dev:<email> tokens, development only
 │   ├── http_payment_gateway.py  Adapter / ACL: Payment service HTTP API → PaymentGateway
 │   ├── retrying_payment_gateway.py         Decorator: retry + 3 s time budget
 │   ├── circuit_breaker_payment_gateway.py  Decorator: circuit breaker
 │   ├── clock.py           SystemClock, FixedClock (Clock port)
 │   └── notifications.py   EmailNotifier, AuditLog observers
 ├── api/               delivery layer (MVC)
-│   ├── controllers/       pitch_controller.py, reservation_controller.py (HTTP ↔ use cases)
-│   ├── views/             pitch_views.py, reservation_views.py (JSON view models)
-│   └── app.py             FastAPI app, error → status mapping, CORS
-└── bootstrap.py       composition root, wires everything together
+│   ├── controllers/       pitch, reservation, me, health controllers (HTTP ↔ use cases);
+│   │                      dependencies.py: container + CurrentUser (Bearer token → user)
+│   ├── views/             pitch_views.py, reservation_views.py, health_views.py (JSON view models)
+│   └── app.py             FastAPI app, error → status mapping, CORS from settings
+└── bootstrap.py       composition root: Settings from env, picks adapters, wires everything
 src/payment_service/   separate Payment service (FastAPI, port 8001)
 ├── domain/            Payment, ChargeRequest, FakeBank, errors
 ├── application/       PaymentProcessor (idempotency), PaymentStore port
-├── infrastructure/    in-memory store, fault injection
+├── infrastructure/    in-memory and Postgres stores, fault injection
 ├── controllers/       payment_controller.py, health_controller.py
 ├── views/             payment view models
-└── app.py
+└── app.py             store_from_env (PAYMENT_DATABASE_URL, production guard)
 frontend/              separate React client, MVC (talks to the API over HTTP only)
-├── index.html
+├── index.html, vercel.json, .env.example
 └── src/
-    ├── models/            types.ts, http.ts, pitchModel.ts, reservationModel.ts (all HTTP calls),
-    │                      savedReservations.ts (localStorage), time.ts
-    ├── controllers/       hooks: usePitches, useSlots, useBooking, useReservations,
-    │                      useReservationActions, useHoldTimer, useRoute, useSavedReservationCount
-    ├── views/             App.tsx, pages/ (PitchList, PitchDetail, MyReservations, NotFound),
-    │                      components/ (SlotBoard, BookingPanel, ReservationTicket, HoldTimer,
+    ├── models/            types.ts, config.ts (VITE_ env), http.ts (bearer token, 401),
+    │                      pitchModel.ts, reservationModel.ts, auth.ts (AuthProvider + store),
+    │                      supabaseAuth.ts, devAuth.ts, serverStatus.ts (wake-up), time.ts
+    ├── controllers/       hooks: useAuth, useLoginForm, usePitches, useSlots, useBooking,
+    │                      useReservations, useReservationActions, useMyPitches, useHoldTimer,
+    │                      useRoute, useServerWake
+    ├── views/             App.tsx, pages/ (PitchList, PitchDetail, MyReservations, MyPitches,
+    │                      Login, NotFound), components/ (NavBar with account menu, WakeBanner,
+    │                      SlotBoard, BookingPanel, ReservationTicket, HoldTimer,
     │                      PaymentUnavailable, StatusBadge, …), format.ts; presentation only
     └── styles/            theme.css (all colour/type variables), app.css
+db/migrations/         0001_booking_schema.sql, 0002_payment_schema.sql (paste into Supabase)
+render.yaml            Render Blueprint: two free web services
+.env.example           backend variables (copy to .env, never commit .env)
 tests/                 pytest suites (see the table above), fakes.py
 docs/
 ├── domain-model.md                        M6: aggregates, bounded contexts, context map, glossary
@@ -189,6 +281,8 @@ docs/
 ├── adr/0001-architectural-style.md        M5: hexagonal model + MVC delivery (amended)
 ├── adr/0002-extract-payment-service.md    M7/M9: split along the Payment context
 ├── adr/0003-payment-resilience.md         M8: timeout, retry, circuit breaker
+├── adr/0004-supabase-persistence-and-auth.md  Supabase behind ports, Identity, RLS, hosting
+├── deployment.md                          Supabase, Render, Vercel step by step + live checklist
 ├── refactors/001-split-reservation-service.md   M2: SOLID refactor
 ├── refactors/002-resilience-decorators.md       M10: scenario, evaluation, refactor
 └── refactors/radon/002-before.txt, 002-after.txt
@@ -233,6 +327,20 @@ reports/
 | 13 | Sprint B | Redesigned, accessible UI incl. EXPIRED badge, hold countdown and 503 retry | `frontend/` | *Frontend: MVC structure and redesigned UI* |
 | 14 | Sprint B | **Final report** with all 19 questions answered | `reports/README.md` | *Sprint B: C4 diagrams and final report* |
 
+## Supabase and deployment checklist
+
+| # | Requirement | Where it lives | Commit |
+|---|---|---|---|
+| 1 | **Identity context** (Supabase Auth), `UserId` in the domain, context map entry | `docs/domain-model.md` §2–3, `domain/user.py` | *Identity context: auth port, dev and Supabase token verifiers* |
+| 2 | **Auth port** `TokenVerifier` + Supabase and dev adapters; 401 / 403 / 404 rules; `/me/*` | `application/ports.py`, `infrastructure/{supabase,dev}_token_verifier.py`, `api/controllers/`, `tests/test_auth.py`, `tests/test_api.py` | same |
+| 3 | **Postgres adapters** behind the existing ports, schema per service | `infrastructure/postgres_*.py`, `payment_service/infrastructure/postgres_store.py` | *Postgres repositories behind the existing ports* |
+| 4 | **Migrations** with **RLS** and no public policies | `db/migrations/` | same |
+| 5 | **Concurrency-safe overlap check** (`UnitOfWork`, `FOR UPDATE`, exclusion constraint) | `application/reservation_service.py`, `infrastructure/postgres_repositories.py`, `tests/test_storage.py`, `tests/test_postgres.py` | same |
+| 6 | **Offline fallback**: in-memory + dev login without configuration; production guard | `bootstrap.py`, `payment_service/app.py`, `tests/conftest.py` | all |
+| 7 | Frontend login, server-side reservations, *My pitches*, Vercel config | `frontend/src/`, `frontend/vercel.json` | *Frontend: login with Supabase Auth, …* |
+| 8 | Render Blueprint, `/health`, cold-start banner | `render.yaml`, `docs/deployment.md` §4 | *Deploy: Render blueprint …* |
+| 9 | ADR, deployment guide, diagrams, report | `docs/adr/0004-…`, `docs/deployment.md`, `reports/` | *Docs: ADR 0004, …* |
+
 ## Design patterns at a glance
 
 - **Factory:** `ReservationFactory` is the only place a `Reservation` is built. It validates
@@ -244,7 +352,11 @@ reports/
   `PaymentDeclinedError`. (In Sprint A the same port was implemented by
   `FakeBankPaymentAdapter` around an in-process fake SDK.)
 - **Repository:** use cases depend on `PitchRepository` / `ReservationRepository`. The
-  in-memory implementations can later be replaced by a SQL implementation.
+  in-memory implementations are the default; `PostgresPitchRepository` and
+  `PostgresReservationRepository` implement the same ports with plain SQL when
+  `DATABASE_URL` is set.
+- **Unit of Work:** `UnitOfWork.locking_pitch(pitch_id)` runs the create-reservation use
+  case in one transaction holding the pitch lock, without the use case knowing about SQL.
 - **Strategy:** `NormalPricing`, `PeakHourPricing` and `WeekendPricing` implement
   `PricingStrategy`. `PriceCalculator` picks the first strategy that applies to each hour,
   in priority order (weekend > peak > normal).
@@ -280,7 +392,17 @@ Barlow Condensed for display type and tabular numerals for every time and price.
 - **Pitch detail:** a 7-day strip plus a date input, slots grouped into *Day* and *Evening*
   with the price on each slot (free = green outline, selected = lime, booked/past = struck
   through and disabled), and a sticky booking panel with a 1/2/3-hour segmented control.
-- **My reservations:** ticket-style cards with a date stub, status badges (Pending payment,
+- **Sign-in / sign-up:** a two-column page in the same matchday style; with Supabase it
+  has e-mail + password and an *e-mail confirmation sent* state, in development mode a
+  single e-mail field with the demo owner addresses. The nav bar shows the signed-in
+  e-mail and *Sign out*, or *Sign in*. Protected pages show the sign-in form in place and
+  continue after signing in; a 401 from the API sends the user back to it.
+- **My pitches:** register a pitch (name, base price) and change the price of each owned
+  pitch.
+- **Waking-up banner:** if any request takes longer than 2.5 s (a Render free service is
+  starting), a status banner explains the wait. Both `/health` endpoints are pinged when
+  the app loads.
+- **My reservations:** loaded from `GET /me/reservations` (no more localStorage list), ticket-style cards with a date stub, status badges (Pending payment,
   Confirmed, Cancelled, Expired), a live hold countdown and progress bar with the
   deadline, the pay form, and a two-step cancel.
 - **Payment outage (503):** a dedicated panel says nothing was charged and the slot is

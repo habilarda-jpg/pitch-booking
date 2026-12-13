@@ -45,14 +45,16 @@ Single-member group (no separate group number was assigned to us).
 >
 > _Recommended length: 0-200 words._
 
-- **FastAPI**: web framework for both services. Its routers became our MVC controllers, its dependency injection hands the composition-root container to each controller, its exception handlers map domain errors to status codes in one place, and it generates the OpenAPI docs at `/docs`.
-- **Uvicorn**: ASGI server. It runs each service as its own process (Booking on :8000, Payment on :8001), which is what makes them independently deployable.
-- **Pydantic**: the view models. It validates input (for example 16-digit card, `amount_kurus > 0`, giving 422) and serialises responses.
-- **httpx**: the HTTP client Booking uses to call the Payment service. Its `MockTransport` let us script timeouts, connection errors and 503s in tests without a network.
-- **pytest**: 98 fast tests with a fake clock, fake gateways and FastAPI's `TestClient`.
-- **radon**: cyclomatic complexity and maintainability index before and after the M10 refactor.
-- **Vite + React 19 + TypeScript**: the browser client. Vite is the dev server and bundler, and TypeScript types mirror the API view models.
-- **uv**: Python version, virtual environment and dependency management.
+- **FastAPI**: web framework for both services. Its routers are our MVC controllers, its dependency injection supplies the container and the signed-in user, its exception handlers map domain errors to status codes, and it generates OpenAPI docs at `/docs`.
+- **Uvicorn**: runs each service as its own process (:8000 and :8001 locally, one Render web service each in production).
+- **Pydantic**: view models that validate input (422) and serialise responses.
+- **httpx**: Booking's HTTP client for the Payment service. `MockTransport` scripts timeouts, connection errors and 503s in tests.
+- **psycopg 3 + psycopg_pool**: the plain-SQL Postgres adapters with a small connection pool.
+- **PyJWT**: verifies Supabase access tokens (signature via JWKS or secret, expiry, audience).
+- **Supabase** (Postgres + Auth) and **supabase-js** in the browser: managed database and e-mail/password login on the free tier.
+- **Render** and **Vercel**: free hosting for the two APIs and the SPA.
+- **pytest**: 190 offline tests plus 8 Postgres integration tests; **radon**: M10 metrics.
+- **Vite + React 19 + TypeScript**: the browser client; **uv**: Python and dependency management.
 
 ## Structure and design principles (Modules 1-2)
 
@@ -66,16 +68,16 @@ Single-member group (no separate group number was assigned to us).
 The repository holds two Python packages under `src/`, one per deployable service, plus the React client:
 
 - `src/pitch_booking/` (Booking API), split by layer:
-  - `domain/`: entities, value objects and rules, with no framework imports.
-  - `application/`: use cases plus the **ports** (`PitchRepository`, `ReservationRepository`, `PaymentGateway`, `Clock`, `ReservationObserver`).
-  - `infrastructure/`: adapters for those ports (in-memory repositories, the HTTP payment gateway and its resilience decorators, clocks, e-mail/audit observers).
-  - `api/`: the MVC delivery layer (`controllers/` with one module per resource, `views/` with JSON view models, and `app.py`).
-  - `bootstrap.py`: the single composition root.
-- `src/payment_service/`: the same shape (`domain/`, `application/`, `infrastructure/`, `controllers/`, `views/`).
-- `frontend/src/`: `models/`, `controllers/` (hooks) and `views/`.
-- `tests/` and `docs/` (ADRs, refactors, API contract, domain model).
+  - `domain/`: entities, value objects and rules, with no framework or vendor imports.
+  - `application/`: use cases plus the **ports** (`PitchRepository`, `ReservationRepository`, `UnitOfWork`, `PaymentGateway`, `TokenVerifier`, `Clock`, `ReservationObserver`).
+  - `infrastructure/`: adapters for those ports: in-memory and Postgres repositories, the Supabase and development token verifiers, the HTTP payment gateway and its resilience decorators, clocks, observers.
+  - `api/`: the MVC delivery layer (`controllers/`, `views/`, `app.py`).
+  - `bootstrap.py`: the single composition root. It reads the environment and picks the adapters.
+- `src/payment_service/`: the same shape.
+- `frontend/src/`: `models/` (HTTP and auth), `controllers/` (hooks) and `views/`.
+- `db/migrations/`, `render.yaml`, `tests/` and `docs/`.
 
-The reasoning is the **dependency rule**: dependencies only point inwards, so business rules can be tested without HTTP or storage, and an adapter (storage, payment provider) can be swapped by editing `bootstrap.py` only. Each package has one reason to change. `tests/test_architecture.py` parses the imports and fails if `domain/` imports an outer layer, or if a controller imports `domain/` or `infrastructure/` directly.
+The reasoning is the **dependency rule**: dependencies only point inwards, so business rules are tested without HTTP, a database or Supabase, and storage or login are swapped by configuration in `bootstrap.py` only. `tests/test_architecture.py` fails if `domain/` or `application/` import an outer layer, a framework, `jwt`, `psycopg` or `supabase`, or contain SQL; if a vendor library is used outside `infrastructure/`; or if a controller imports `domain/`.
 
 ### Question 4: SOLID in practice
 
@@ -191,24 +193,27 @@ Plain MVC alone was rejected because it does not say where use-case logic goes, 
 
 **Domain model** (`docs/domain-model.md`):
 
-- **Entities:** `Pitch` (owner, base hourly price; only the owner may change it) and `Reservation` (pitch, customer e-mail, start, 1–3 hours, price, payment reference, `created_at`/`expires_at`, lifecycle state). In the Payment context there is `Payment`.
-- **Value objects:** `Slot` (pitch plus hour, price, availability; regenerated per request, no identity), `OpeningHours`, prices.
-- **Aggregates:** **Reservation** is the aggregate root that enforces the core invariant, *no two active reservations of a pitch overlap*. It also keeps its own state machine and 15-minute pending hold. **Pitch** is a small separate aggregate, and reservations reference it by id. **Payment** guarantees *one idempotency key = at most one charge*.
+- **Entities:** `Pitch` (owner `UserId`, base hourly price; only the owner may change it) and `Reservation` (pitch, customer `UserId` and e-mail, start, 1–3 hours, price, payment reference, `created_at`/`expires_at`, lifecycle state). The Payment context has `Payment`.
+- **Value objects:** `Slot` (regenerated per request, no identity), `OpeningHours`, prices, `UserId`.
+- **Aggregates:** **Reservation** is the root that enforces *no two active reservations of a pitch overlap* and its own 15-minute hold. **Pitch** is small and referenced by id. **Payment** guarantees *one idempotency key = at most one charge*.
 
-**Two bounded contexts:**
+**Three bounded contexts:**
 
 - **Booking:** pitches, slots, tariffs, reservations.
-- **Payment:** payments, cards, transactions, idempotency.
+- **Payment:** payments, cards, idempotency.
+- **Identity:** users, passwords, sessions and tokens. **Supabase Auth** owns it; we do not model users.
 
-The boundary is real because changes land on one side only. A holiday tariff or new opening hours change only Booking. Refunds, 3-D Secure or fraud limits change only Payment. The same concept is also modelled differently on each side:
+The boundaries are real because changes land on one side only: a holiday tariff changes Booking, refunds or 3-D Secure change Payment, social login or multi-factor auth change Identity. Concepts are also modelled differently:
 
 | Concept | Booking | Payment |
 |---|---|---|
 | Money | `Decimal` lira (`1560.00`) | integer **kuruş** (`156000`) |
-| "Reference" | a reservation with a lifecycle | an opaque string; the `Idempotency-Key` is a de-duplication key |
+| "Reference" | a reservation with a lifecycle | an opaque string; the `Idempotency-Key` de-duplicates |
 | Success | `CONFIRMED` | `APPROVED` |
 
-**Context map:** Payment is the **upstream supplier** with a versioned contract. Booking is the **downstream customer** and protects its model with an **Anti-Corruption Layer**: the `PaymentGateway` port plus `HttpPaymentGateway`, which translates units, keys and errors. A ubiquitous-language glossary (halı saha, slot, peak hour, pending hold, hold deadline, kuruş…) is in the same document.
+To Booking a user is only a `UserId` plus e-mail; to Identity it is an account with a password and sessions.
+
+**Context map:** Payment is the **upstream supplier** with a versioned contract, and Booking protects itself with an **Anti-Corruption Layer** (`PaymentGateway` + `HttpPaymentGateway`). Identity is upstream too, and Booking is **conformist** to Supabase's user model (`sub`, `email`, `aud`), contained in one ACL: the `TokenVerifier` port, whose adapter verifies the JWT and returns `AuthenticatedUser(user_id, email)`. A glossary is in the same document.
 
 ## Microservices (Module 7)
 
@@ -219,16 +224,16 @@ The boundary is real because changes land on one side only. A holiday tariff or 
 >
 > _Recommended length: 150-300 words._
 
-**Several: two independently deployable services**, each with its own process, port and data store:
+**Several: two independently deployable services**, each with its own process and its own data:
 
-| Service | Package | Port | Owns |
+| Service | Package | Runs on | Owns |
 |---|---|---|---|
-| Booking API | `src/pitch_booking/` | :8000 | pitches, slots, pricing, reservations, notifications |
-| Payment Service | `src/payment_service/` | :8001 | card charging, idempotency, payment records |
+| Booking API | `src/pitch_booking/` | :8000 locally, Render | pitches, slots, pricing, reservations; schema `booking` |
+| Payment Service | `src/payment_service/` | :8001 locally, Render | card charging, idempotency; schema `payment` |
 
-They share no code and no database, talk over HTTP/JSON, and are started with separate `uvicorn` commands.
+They share no code and no tables and talk over HTTP/JSON. On Supabase they use one free Postgres server, but each owns a **schema**, and neither service's SQL names the other's (an architecture test checks it).
 
-**How we chose the boundary:** we cut along the **bounded contexts** from M6 rather than along technical layers. Payment changes for different reasons (bank, 3-D Secure, refunds) and on a different schedule. It holds the most sensitive data (card numbers), and it is the part most likely to fail or be slow. Isolating it gives:
+**How we chose the boundary:** along the **bounded contexts** from M6, not along technical layers. Payment changes for different reasons (bank, 3-D Secure, refunds), holds the most sensitive data and fails independently. Isolating it gives:
 
 - **independent deployment** while the v1 contract holds;
 - **independent failure**: browsing and booking keep working when Payment is down;
@@ -236,10 +241,11 @@ They share no code and no database, talk over HTTP/JSON, and are started with se
 
 **Rejected alternatives:**
 
-- **Booking | Notification:** notifications are already decoupled by the Observer and would need a message broker to be worth it.
-- **Pitch catalogue | Reservations:** both are in one context and share the "no overlap" invariant. Splitting them would put a network hop inside one consistency boundary.
+- **Booking | Notification:** already decoupled by the Observer; it would need a message broker.
+- **Pitch catalogue | Reservations:** they share the "no overlap" invariant; a network hop would cut through one consistency boundary.
+- **Our own Identity service:** Identity is a real third context, but Supabase Auth runs it. We only verify its tokens.
 
-The split itself proved the hexagon. The only Booking change was a new adapter, `HttpPaymentGateway`, behind the existing `PaymentGateway` port, plus wiring in `bootstrap.py`. Domain and application code were untouched in commit *"M7: extract payment service"*. The costs are network failures (Q11), two processes and no shared transaction (Q12). The decision is recorded in ADR 0002 (Q13).
+The split proved the hexagon: Payment became a new adapter behind the existing `PaymentGateway` port, and later Postgres and Supabase Auth were also only adapters plus wiring. The costs are network failures (Q11), more processes to run and no shared transaction (Q12). ADR 0002 records the decision (Q13).
 
 ### Question 10: API design
 
@@ -250,26 +256,25 @@ The split itself proved the hexagon. The only Booking change was a new adapter, 
 
 All communication is **synchronous REST over HTTP/JSON**:
 
-- The React SPA calls the Booking API (`GET /pitches`, `GET /pitches/{id}/slots?day=`, `POST /reservations`, `POST /reservations/{id}/pay|cancel`). Errors come back as `{"detail": ...}` with 400/402/403/404/409/503.
-- Booking calls the Payment service. Its contract is versioned with a `/v1` prefix, uses integer kuruş, and is documented in `docs/api/payment-service.md`.
+- **SPA → Booking API.** `GET /pitches` and `GET /pitches/{id}/slots?day=` are public. Every other endpoint needs `Authorization: Bearer <Supabase access token>`: `POST /pitches`, `PATCH /pitches/{id}/price`, `POST /reservations`, `GET /reservations/{id}`, `POST /reservations/{id}/pay|cancel`, `GET /me/reservations`, `GET /me/pitches`. The user comes only from the verified token, never from the body. Errors are `{"detail": ...}`: **401** no or invalid token, **403** not the pitch owner, **404** unknown or another user's reservation, plus 400/402/409/503.
+- **SPA → Supabase Auth:** sign-up and sign-in through supabase-js.
+- **Booking → Payment:** versioned `/v1`, integer kuruş (`docs/api/payment-service.md`):
 
 ```http
 POST /v1/payments
 Idempotency-Key: reservation-7
-Content-Type: application/json
 
 {"amount_kurus": 156000, "card_number": "4242424242424242", "reference": "reservation-7"}
 ```
 
 | Status | Body |
 |---|---|
-| `201` | `{"payment_id": "PAY-1000", "status": "APPROVED", "amount_kurus": 156000, "reference": "reservation-7"}` |
+| `201` | `{"payment_id": "PAY-1000", "status": "APPROVED", ...}` |
 | `402` | `{"detail": "Insufficient funds", "code": "DECLINED"}` |
-| `409` | same key, different body: `{"code": "IDEMPOTENCY_CONFLICT", ...}` |
-| `422` | invalid input or missing key |
-| `503` | `{"code": "UNAVAILABLE", ...}` |
+| `409` | same key, different body (`IDEMPOTENCY_CONFLICT`) |
+| `422` / `503` | invalid input / `UNAVAILABLE` |
 
-The same key with the same body returns the **original** 201 (header `Idempotent-Replayed: true`) and never charges twice. Only approved charges bind a key, so a declined card can be retried with another card. `GET /v1/payments/{id}` and `GET /health` complete the API.
+The same key with the same body returns the **original** 201 and never charges twice.
 
 ## Distributed systems and resilience (Module 8)
 
@@ -302,9 +307,11 @@ Deliberate trade-offs:
 >
 > _Recommended length: 0-200 words. Skip if not applicable._
 
-Yes: confirming a reservation now spans two services with no shared transaction. During a partition between Booking and Payment we choose **consistency over availability for payment**. A reservation is confirmed only after an **approved** charge has been seen. Otherwise the customer gets a 503 and the reservation stays `PENDING`, and we never confirm optimistically. Availability is kept where consistency is not at risk: browsing, slots and creating holds work without Payment.
+Yes, in two places.
 
-The ambiguous case is *the charge succeeded but the response was lost* (a timeout after Payment processed the request). It is resolved by the **idempotency key**: the retry, by the decorator or by the user, sends the same `reservation-{id}` key and receives the original approved payment, not a second charge, so the reservation is confirmed exactly once. The 15-minute hold bounds how long a slot stays blocked by an unpaid reservation. A charge whose hold expired before the retry (an orphan) would need a refund flow in the Payment context. We documented that as future work rather than building it.
+**Booking ↔ Payment.** Confirming a reservation spans two services with no shared transaction. During a partition we choose **consistency over availability for payment**: a reservation is confirmed only after an **approved** charge has been seen; otherwise the customer gets a 503 and the reservation stays `PENDING`. Browsing, slots and new holds stay available. A lost response after a successful charge is resolved by the **idempotency key**: the retry receives the original payment, not a second charge. A charge whose hold expired before the retry would need a refund flow (future work).
+
+**Booking with a shared database.** In memory, one process serialised bookings by accident. With Postgres, two requests can both pass the overlap check. `create_reservation` therefore runs inside `UnitOfWork.locking_pitch`: one transaction that locks the pitch row (`SELECT … FOR UPDATE`), expires overdue holds, checks overlap and inserts. The second request waits for the lock and then gets 409. An exclusion constraint on `booking.reservations` is the backstop. Concurrent bookings of one pitch are serialised; other pitches are not blocked.
 
 ## Architecture documentation (Module 9)
 
@@ -355,23 +362,20 @@ Full text: `docs/adr/0002-extract-payment-service.md`. Also written: ADR 0001 (a
 
 Sources: `reports/figures/c4-context.drawio` and `c4-container.drawio`.
 
-**Context:** the *Customer* books and pays through the **Pitch Booking System**. The *Pitch owner* registers pitches and sets prices. The system depends on the **Payment Service**, a separate system that owns card data, and on a (mock) **e-mail system**.
+**Context:** the *Customer* and the *Pitch owner* use the **Pitch Booking System** (SPA on Vercel, Booking API on Render). It depends on **Supabase Auth** (Identity), **Supabase Postgres**, the separate **Payment Service** and a mock **e-mail system**.
 
-**Containers:**
+**Containers:** the **React SPA**; the **Booking API** (MVC around a hexagon, with token verifier, Postgres repositories and the payment chain); the **Payment API**; and in Supabase, **Auth** plus the schemas **`booking`** and **`payment`**, each used by one service only.
 
-- the **React SPA** (Vite, :5173);
-- the **Booking API** (FastAPI, :8000), with MVC controllers and views around a hexagonal model and an in-memory store;
-- the **Payment Service** (FastAPI, :8001), with its own payment store.
+**Walk-through: sign in, book and pay** (numbers 1–4 are on the container diagram):
 
-**Walk-through of a booking and payment:**
-
-1. The customer opens the SPA. Its controller hook `usePitches` calls `GET /pitches` on the Booking API, and `pitch_controller` returns `PitchView` JSON.
-2. They pick a day. `useSlots` calls `GET /pitches/{id}/slots?day=…`. `AvailabilityService` first lazily expires overdue holds, then `SlotFactory` builds the 15 hourly slots and prices each one with the pricing **Strategy** chain. Slots overlapping an active reservation are marked unavailable.
-3. They select an hour and press *Reserve*. `POST /reservations` goes through `reservation_controller` to `ReservationService.create_reservation`: `ReservationFactory` validates and prices the booking, the overlap check runs against the active reservations, and the reservation is saved as `PENDING` with `expires_at = now + 15 min`. The **Observer** sends the "received" e-mail. The SPA shows a live hold countdown.
-4. They enter a card and press *Pay*. `POST /reservations/{id}/pay` runs `ensure_can_confirm()` (the **State** pattern rejects expired or cancelled reservations), then calls the `PaymentGateway` port. The decorated chain `CircuitBreaker → Retry → Http` sends `POST /v1/payments` to the Payment Service with `Idempotency-Key: reservation-{id}`, an amount in kuruş, a 1 s timeout and a 3 s overall budget.
-5. The Payment Service checks idempotency, asks the FakeBank, stores the payment and returns `201 {payment_id}`, or `402` on a decline.
-6. Booking calls `confirm(payment_id)` (`CONFIRMED`), saves the reservation and publishes `ReservationConfirmed` (e-mail). The SPA updates the ticket.
-7. If Payment is down or hanging, the chain gives up within 3 s, or immediately when the breaker is open, and the SPA gets a 503. The reservation stays `PENDING` and the UI offers *Try payment again*.
+1. The SPA loads, pings both `/health` endpoints to wake sleeping Render services, and `usePitches` calls the public `GET /pitches`.
+2. **Sign in.** The customer enters e-mail and password; supabase-js in `models/` gets an access token from Supabase Auth (1). From now on `http.ts` sends `Authorization: Bearer <token>` (2).
+3. They pick a day: `GET /pitches/{id}/slots?day=…`. `AvailabilityService` lazily expires overdue holds, `SlotFactory` prices 15 hourly slots with the **Strategy** chain, and overlapping slots are unavailable.
+4. **Reserve.** `POST /reservations {pitch_id, start, hours}`. The `CurrentUser` dependency passes the token to `SupabaseTokenVerifier`, which checks signature, expiry and audience (3) and returns user id and e-mail. In one transaction (4) the pitch row is locked, `ReservationFactory` validates and prices, the overlap check runs, and a `PENDING` row is inserted with `expires_at = now + 15 min`. The **Observer** sends the "received" e-mail.
+5. **Pay.** `POST /reservations/{id}/pay` loads the reservation only if it belongs to the caller (else 404), runs `ensure_can_confirm()` (**State**), then the chain `CircuitBreaker → Retry → Http` sends `POST /v1/payments` with `Idempotency-Key: reservation-{id}`.
+6. The Payment Service checks idempotency, asks the FakeBank, stores the payment in schema `payment` and returns 201, or 402 on a decline.
+7. Booking saves the reservation as `CONFIRMED`; *My reservations* (`GET /me/reservations`) shows the ticket.
+8. If Payment is down, the chain gives up within 3 s (at once when the breaker is open): 503, the reservation stays `PENDING`, and the UI offers *Try payment again*. A 401 at any step sends the user back to sign-in.
 
 ## Quality evaluation and refactoring (Module 10)
 
@@ -432,11 +436,12 @@ The number moved for each unit. To be honest about the totals: summed complexity
 >
 > _Recommended length: 200-400 words._
 
-- **Deciding the service boundary.** It was tempting to split many things: notifications, the pitch catalogue, even pricing. We went back to the M6 evidence and asked, for each candidate, *what changes independently, and what invariant would a network hop cut through?* Pricing and reservations share the "no overlap, correct price" consistency boundary, and notifications were already decoupled in-process. Only Payment had independent change reasons, sensitive data and independent failure modes, so we split once, along that context, and wrote the reasoning down in ADR 0002.
-- **Idempotency versus retries.** Adding retries looked trivial until we asked what happens if the first charge succeeded and only the response was lost: a naive retry would charge twice. We designed the contract first. `Idempotency-Key: reservation-{id}`, same key plus same body returns the original, a different body gets 409, and only approved charges bind a key, so a declined card can be retried with another card. Only then did we add retries. Tests check that every attempt sends the same key and that a replay creates no second payment.
-- **Keeping the frontend contract in sync.** The React types mirror the Pydantic view models by hand. Adding `created_at`/`expires_at` and the `EXPIRED` status touched the backend view, the TypeScript types, the status badge and the sort order. We kept every HTTP call in `frontend/src/models/` so a contract change has one place to land, kept the client presentation-only (the server decides availability and expiry), and ran `npm run build` (type-check) after every API change.
-- **Windows launcher restriction.** Application Control on the development machine blocks the `.exe` launchers that uv puts in `.venv\Scripts` (`uvicorn.exe`, `pytest.exe`). We worked around it by always running tools as modules (`uv run python -m uvicorn …`, `python -m pytest`, `python -m radon`) and documented this in the README so the run instructions work everywhere.
-- **Testing time-based behaviour.** Hold expiry, backoff, breaker cooldown and the 3 s budget all depend on time. Real sleeps would make tests slow and flaky, so we injected a `Clock` port (`FixedClock`) and `sleep`/`monotonic` functions (`FakeTime`). The whole suite runs in seconds.
+- **Deciding the service boundary.** It was tempting to split notifications, the pitch catalogue or pricing. For each candidate we asked *what changes independently, and what invariant would a network hop cut through?* Only Payment had independent change reasons, sensitive data and its own failure modes, so we split once and wrote the reasoning down in ADR 0002.
+- **Idempotency versus retries.** Retries looked trivial until we asked what happens if the first charge succeeded and only the response was lost. We designed the contract first (`Idempotency-Key: reservation-{id}`, same key and body returns the original, a different body gets 409, only approved charges bind a key) and only then added retries.
+- **Adding Supabase without losing the offline setup.** The instructor must be able to run the project with no accounts, and the tests must not need a network. We kept every Supabase detail behind ports (`TokenVerifier`, repositories, `UnitOfWork`), chose adapters only in `bootstrap.py`, added a development login (`dev:<email>`) that refuses to start in production, removed deployment variables in `conftest.py`, and made the Postgres tests opt-in through `TEST_DATABASE_URL`.
+- **Double booking with a real database.** In memory the overlap check was safe by accident. With Postgres two requests could both pass it. The fix had to stay out of the use case's vocabulary: a `UnitOfWork.locking_pitch` port implemented with `SELECT … FOR UPDATE`, plus an exclusion constraint as a backstop.
+- **Free-plan hosting details.** Supabase's direct database host is IPv6-only, so Render must use the session pooler. Render's free services sleep, which resets the circuit breaker and makes the first request slow, so we added a wake-up ping and banner and documented the cold-start 503. The server clock had to use the pitches' time zone (`TZ=Europe/Istanbul`), or the hold countdown would be three hours off.
+- **Windows launcher restriction and time-based tests.** Application Control blocks the `.exe` launchers in `.venv\Scripts`, so every tool runs as a module (`python -m …`). Hold expiry, backoff and breaker cooldown use injected clocks, so the suite stays fast.
 
 ### Question 18: Contributions and AI tool usage
 
@@ -460,17 +465,13 @@ I chose the topic, the architecture (hexagonal model with an MVC delivery layer,
 >
 > _Recommended length: 0-200 words._
 
-- **Pending-hold expiry (domain change).** Previously an unpaid `PENDING` reservation blocked its slot forever. Now a reservation has `created_at` and `expires_at = created_at + 15 min`. A new `ExpiredState` (status `EXPIRED`) does not block the slot and cannot be paid or cancelled. Expiry is evaluated lazily whenever a reservation is read or checked for overlap (no background job), using an injected `Clock` port. Paying an expired hold returns 409 "This reservation hold has expired". The UI shows the deadline, a countdown and an `EXPIRED` badge.
+- **Pending-hold expiry (domain change).** An unpaid `PENDING` reservation now expires 15 minutes after `created_at` (`ExpiredState`), evaluated lazily with an injected `Clock`. The UI shows a countdown and an `EXPIRED` badge.
 - **Fault injection** in the Payment service (`PAYMENT_FAILURE_RATE`, `PAYMENT_LATENCY_MS`) to demonstrate M8 live.
+- **Real accounts and storage on Supabase.** E-mail/password login with Supabase Auth, JWTs verified in the API, data in Postgres with Row Level Security and one schema per service. All of it sits behind ports, with in-memory storage and a development login as the fallback (ADR 0004).
+- **Public deployment.** The SPA is on Vercel and both APIs are Render free web services, with a production guard and a cold-start banner (`docs/deployment.md`).
 
-**Planned vs. actual architecture.** The design brief planned a hexagonal monolith with in-memory storage, a mock payment adapter and services "deferred to M6–M7". Most of that held:
+**Planned vs. actual architecture.** The brief planned a hexagonal monolith with in-memory storage, a mock payment adapter and services "deferred to M6–M7". What held: the ports became the seams, and the patterns stayed where they were planned. What changed:
 
-- The ports became the seams, so the Payment split was an adapter swap.
-- Patterns stayed where they were planned.
-
-What changed:
-
-- **Two services** instead of one, cut along the Payment bounded context.
-- MVC made explicit on both backends and in the React client.
-- Resilience became a first-class concern.
-- Storage is still in-memory, as planned.
+- **two services**, cut along the Payment context;
+- MVC made explicit, and resilience a first-class concern;
+- storage moved to **Supabase Postgres** and identity to **Supabase Auth**, both as adapters, with in-memory kept as the default.

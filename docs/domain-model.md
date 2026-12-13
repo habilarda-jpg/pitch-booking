@@ -1,8 +1,10 @@
 # Domain model and bounded contexts (M6)
 
 This document describes the domain of the halı saha booking system: its entities, value
-objects and aggregates, the two bounded contexts we found, the evidence that the boundary
-between them is real, and how the two contexts are mapped to each other.
+objects and aggregates, the bounded contexts we found, the evidence that the boundaries
+between them are real, and how the contexts are mapped to each other. Sprint B found two
+contexts (Booking and Payment). Adding login (ADR 0004) made a third one explicit:
+**Identity**, owned by Supabase Auth (section 2 and 3).
 
 ## 1. Building blocks
 
@@ -10,9 +12,10 @@ between them is real, and how the two contexts are mapped to each other.
 
 | Entity | Identity | Lives in | Notes |
 |---|---|---|---|
-| `Pitch` | `id` | Booking | Name, owner, base hourly price. Only the owner may change the price (`Pitch.change_price`). |
-| `Reservation` | `id` | Booking | Pitch, customer e-mail, start, hours, price, payment reference, lifecycle state. |
+| `Pitch` | `id` | Booking | Name, owner (`UserId`), base hourly price. Only the owner may change the price (`Pitch.change_price`, `Pitch.is_owned_by`). |
+| `Reservation` | `id` | Booking | Pitch, customer (`UserId` + e-mail from the token), start, hours, price, payment reference, `created_at`, `expires_at`, lifecycle state. Only its customer may see, pay or cancel it (`Reservation.belongs_to`). |
 | `Payment` | `payment_id` | Payment | Amount in kuruş, card (masked), reference, status, idempotency key. |
+| User | `sub` (UUID) | Identity (Supabase Auth) | E-mail, password hash, sessions. **Not modelled in our code**: Booking only holds its id. |
 
 ### Value objects
 
@@ -24,6 +27,8 @@ between them is real, and how the two contexts are mapped to each other.
 | Price (`Decimal` TL) | Booking | Always quantised to 0.01 TL by `PriceCalculator`. |
 | Amount (`int` kuruş) | Payment | 1 TL = 100 kuruş; integers avoid rounding in the payment ledger. |
 | Card number | Payment | Validated (16 digits) and masked; never stored in Booking. |
+| `UserId` | Booking | Opaque string (a Supabase user UUID). Booking compares it for equality and stores it; it never looks inside. Defined in `domain/user.py`. |
+| `AuthenticatedUser(user_id, email)` | Booking (application layer) | What the `TokenVerifier` port returns for a verified token; the only way a user enters a use case. |
 
 ### Aggregates
 
@@ -33,7 +38,9 @@ between them is real, and how the two contexts are mapped to each other.
   reservation blocks its hours"* (`Reservation.overlaps`). The use case
   `ReservationService.create_reservation` asks every active reservation of the pitch
   whether it overlaps before saving the new one, so **no two active reservations of the same
-  pitch can overlap**. Invariants enforced inside the aggregate: whole-hour start, 1–3
+  pitch can overlap**. With a shared database this check and the insert run in one
+  transaction that locks the pitch row (`UnitOfWork.locking_pitch`), and a database
+  exclusion constraint backs it up (ADR 0004). Invariants enforced inside the aggregate: whole-hour start, 1–3
   hours, inside opening hours (via `ReservationFactory`), only valid state transitions,
   never confirmed without a payment reference.
 - **Pitch aggregate** (root: `Pitch`). Small on purpose: name, owner and base price, with
@@ -49,11 +56,17 @@ strategies and the active reservations (`AvailabilityService.slots_for_day`).
 ## 2. Bounded contexts
 
 ```
+                       ┌──────────── Identity context (Supabase Auth) ────────────┐
+                       │ User, e-mail, password, session, refresh, JWT access     │
+                       │ token (sub, email, aud, exp), signing keys (JWKS)        │
+                       └─────────────────────────────┬────────────────────────────┘
+                                                     │ ACL: TokenVerifier (conformist)
+                                                     ▼
 ┌───────────────────────── Booking context ─────────────────────────┐        ┌──────────── Payment context ────────────┐
 │ Pitch, Slot, OpeningHours, PricingStrategy (normal/peak/weekend), │        │ Payment, Card, Amount (kuruş),          │
 │ Reservation + State, ReservationFactory, overlap rule,            │  ACL   │ idempotency key, approve/decline,       │
 │ pending hold expiry, notifications (e-mail, audit)                │◀──────▶│ transaction ledger                      │
-│ money: Decimal TL · "reference" = reservation                     │        │ money: int kuruş · "reference" = text   │
+│ money: Decimal TL · "reference" = reservation · user = UserId     │        │ money: int kuruş · "reference" = text   │
 └───────────────────────────────────────────────────────────────────┘        └─────────────────────────────────────────┘
 ```
 
@@ -68,6 +81,23 @@ Charging a card for an amount: payments, transactions, cards, approvals and decl
 idempotency. It knows nothing about pitches, hours or tariffs; to Payment a reservation is
 just a text reference on a charge.
 
+### Identity context
+
+Who someone is: user accounts, e-mail addresses, passwords, sign-up confirmation,
+sessions and their refresh, and the signed access tokens that prove a session. We do not
+build this context; **Supabase Auth owns it**. Its language is accounts and tokens, not
+pitches or payments, and it changes for its own reasons (password rules, e-mail
+confirmation, social login, multi-factor authentication) without any change to Booking.
+
+To Booking, a user is only:
+
+- a **`UserId`** (the token's `sub`, a UUID), stored as `Pitch.owner_id` and
+  `Reservation.customer_id`; and
+- the **e-mail** in the token, copied onto the reservation for confirmation e-mails.
+
+Booking never stores passwords, never asks Supabase for a profile, and never takes a user
+id or e-mail from a request body. Payment does not know about users at all.
+
 ### Evidence that the boundary is real
 
 Each context has changes that touch **only** that context:
@@ -80,6 +110,8 @@ Each context has changes that touch **only** that context:
 | Refunds | unchanged until the business asks for "refund on cancel" | new operation on `Payment` |
 | 3-D Secure / a new bank / a new card rule | unchanged | new flow inside Payment |
 | Fraud limits per card | unchanged | new rule inside Payment |
+| Sign in with Google, multi-factor auth, password reset | unchanged (still receives a verified `UserId` + e-mail) | unchanged (Identity changes, inside Supabase) |
+| Move from Supabase Auth to another OIDC provider | one new `TokenVerifier` adapter | unchanged |
 
 The same concept is also **modelled differently** on each side, which is the classic sign
 of two contexts:
@@ -96,12 +128,32 @@ of two contexts:
 ## 3. Context map
 
 ```
+  Identity context (Supabase Auth) ──(upstream, Conformist)──▶  Booking context (downstream)
+                                                                   │
+                                                                   └─ ACL: TokenVerifier port +
+                                                                      SupabaseTokenVerifier / DevTokenVerifier
+
   Payment context  ──(upstream, Supplier)──▶  Booking context (downstream, Customer)
                                                   │
                                                   └─ Anti-Corruption Layer:
                                                      PaymentGateway port + gateway adapter
 ```
 
+- **Identity → Booking: Conformist, behind an ACL.** Identity is upstream and Booking is
+  downstream: Booking depends on Supabase's users and tokens, never the other way round.
+  We cannot negotiate Supabase's model, so Booking **conforms** to it: a user is the
+  token's `sub` and `email`, and a valid token is one signed by the project's keys with
+  `aud = authenticated`. The conformity is contained in one place, the
+  **`TokenVerifier` port** (`application/ports.py`). `SupabaseTokenVerifier` checks the
+  JWT signature (JWKS or legacy secret), expiry, audience and issuer and translates the
+  claims into an `AuthenticatedUser(user_id, email)`; `DevTokenVerifier` does the same
+  for local `dev:<email>` tokens. Domain and application code never see a JWT. The
+  browser talks to Identity directly (sign-up, sign-in, refresh via `supabase-js` in
+  `frontend/src/models/`) and only forwards the access token.
+- **Storage is not a context.** Supabase also hosts the database, but Postgres is an
+  infrastructure choice behind the repository ports. Each service owns its own schema
+  (`booking`, `payment`), so sharing a database server does not merge the Booking and
+  Payment contexts (ADR 0004).
 - **Customer/Supplier.** Payment is the **upstream supplier**: it publishes a versioned
   contract (`POST /v1/payments`, see `docs/api/payment-service.md`) and does not depend on
   Booking. Booking is the **downstream customer**: it needs payments to confirm
@@ -120,8 +172,11 @@ of two contexts:
 |---|---|
 | **Halı saha** | An artificial-turf 5–7-a-side football pitch rented by the hour. |
 | **Pitch** | One rentable field, with an owner and a base hourly price. |
-| **Pitch owner** | The person who registers a pitch and sets its price. Only they may change it. |
-| **Customer / player** | Whoever books; identified by e-mail (no accounts yet). |
+| **Pitch owner** | The signed-in user who registered a pitch. Only they may change its price. |
+| **Customer / player** | A signed-in user who books; identified by their `UserId`, with the e-mail from their account. |
+| **User / account** (Identity context) | A Supabase Auth account: e-mail + password. Booking only knows its id. |
+| **Access token** | Short-lived JWT issued by Supabase Auth after sign-in; the SPA sends it as `Authorization: Bearer …`. |
+| **Development login** | Local-only stand-in for Supabase Auth: the token `dev:<email>` signs you in as that e-mail. Refused when `APP_ENV=production`. |
 | **Opening hours** | 09:00–24:00 every day. |
 | **Slot** | One whole hour on one pitch on one date, with its price and availability. |
 | **Base price** | The pitch's hourly price on weekdays 09–18. |
