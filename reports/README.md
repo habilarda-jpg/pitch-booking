@@ -396,7 +396,7 @@ Full write-up: `docs/refactors/002-resilience-decorators.md`.
 
 **What the evaluation of the M8 design found:**
 
-- **Met:** no double charge (the same idempotency key is sent on every attempt), reservation stays `PENDING`, and other endpoints are unaffected (tested). Connection-refused outages fail in about 0.6 s, and an open breaker fails instantly.
+- **Met:** no double charge (the same idempotency key is sent on every attempt), reservation stays `PENDING`, and other endpoints are unaffected (tested). An open breaker fails instantly. A refused connection fails in about 0.6 s where the OS refuses immediately, but on Windows each refused connect takes about 1 s, which pushes even that case past 3 s with a 2 s timeout.
 - **Missed for a hanging service.** This is the **sensitivity point**: worst-case latency = attempts × timeout + backoff = 3 × 2 s + 0.2 s + 0.4 s = **6.6 s**, more than the 3 s budget. A characterization test with a fake clock measured exactly 6.6 s. The response time depends on two independent constants that nothing ties to the end-to-end measure, and the first three customers in a hanging outage each wait 6.6 s before the breaker opens.
 - **Trade-off point:** the **retry count**. More attempts rescue more transient errors (availability of successful payments) but lengthen the wait during a real outage (responsiveness) and add load to a struggling service. A shorter timeout has the same tension.
 - **Structural finding:** one class mixed HTTP, timeout, retry and breaker. radon rated `HttpPaymentGateway.charge` at **C (13)** with a file MI of **41.73**, and the policies could not be tested separately.
@@ -411,19 +411,18 @@ Commit *"M10: split resilience into decorators with a time budget"*:
 
 - `HttpPaymentGateway` now does only HTTP: one attempt with a 1 s timeout. It maps transport errors and 5xx to `PaymentUnavailableError` and 402/4xx to `PaymentDeclinedError`.
 - `RetryingPaymentGateway` and `CircuitBreakerPaymentGateway` are **Decorators** that implement the same `PaymentGateway` port and only look at those two domain errors.
-- They are composed in `bootstrap.py` as `CircuitBreaker(Retrying(Http))`. The breaker sits outside, so one request counts as one call and an open breaker skips the retry loop.
-- The retry decorator enforces a **3 s budget**: it retries only if `elapsed + backoff + attempt_timeout ≤ 3 s`. A hanging service now fails after 1 + 0.2 + 1 = **2.2 s**, proven by a fake-clock test. Fast failures still get 3 attempts.
+- They are composed in `bootstrap.py` as `CircuitBreaker(Retrying(Http))`. The breaker sits outside, so an open breaker skips the retry loop.
+- The retry decorator enforces a **3 s budget**: it retries only if `elapsed + backoff + attempt_timeout ≤ 3 s`. A hanging service now fails after 1 + 0.2 + 1 = **2.2 s**, proven by a fake-clock test. Measured live on Windows: 2.08 s when hanging, 2.0–2.1 s when stopped, and 0.01 s once the breaker is open.
 
 **radon before → after:**
 
 | Measure | Before | After |
 |---|---|---|
 | Worst method | **C (13)** | **B (6)** (`HttpPaymentGateway.charge`) |
-| Other methods | – | ≤ A (5) |
 | Gateway file MI | **41.73** | **54.37** |
 | Average block CC (new files) | – | A (2.44) |
 
-The number moved for each unit. To be honest about the totals: summed complexity rose (about 16 → 28) and SLOC grew (83 → 133), because a budget check and explicit breaker transitions were added. The complexity was split into parts that can each be tested alone, not removed. The scenario is now met.
+The number moved for each unit. To be honest about the totals: summed complexity rose (about 16 → 28) and SLOC grew (83 → 133), because a budget check and explicit breaker transitions were added. Complexity was split into separately testable parts, not removed. The scenario is now met.
 
 ## Overall discussion
 

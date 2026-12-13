@@ -27,7 +27,7 @@
 | 0 failures on other endpoints | Only `pay` calls Payment (`test_payment_outage_returns_503_and_keeps_reservation_pending`) | ✅ met |
 | Reservation stays `PENDING` | `PaymentUnavailableError` is raised before `confirm` | ✅ met |
 | Error within ≤ 3 s, **hanging** service | 3 attempts × 2 s timeout + 0.2 s + 0.4 s backoff = **6.6 s** (`test_worst_case_latency_when_every_attempt_times_out`) | ❌ **missed** |
-| Error within ≤ 3 s, service **down** (connection refused) | ≈ 0.6 s (backoff only); immediate once the breaker is open | ✅ met |
+| Error within ≤ 3 s, service **down** (connection refused) | ≈ 0.6 s where the OS refuses immediately (backoff only). On Windows a refused connect itself takes ≈ 1 s, so with a 2 s timeout this is ≈ 3.6 s | ⚠️ depends on the OS |
 | Error within ≤ 3 s, breaker **open** | immediate | ✅ met |
 
 ### Sensitivity point
@@ -182,8 +182,25 @@ per-attempt timeout is reduced from 2 s to 1 s.
 | Outage type | Before (M8) | After |
 |---|---|---|
 | Hanging service (every attempt times out) | 2 + 0.2 + 2 + 0.4 + 2 = **6.6 s**, 3 attempts | 1 + 0.2 + 1 = **2.2 s**, 2 attempts (a 3rd would end at 3.6 s, so it is skipped) |
-| Service down (connection refused) | ≈ 0.6 s, 3 attempts | ≈ 0.6 s, 3 attempts (fits the budget) |
+| Service down (connection refused) | ≈ 0.6 s (immediate refusal) to ≈ 3.6 s (Windows) | ≈ 0.6 s, 3 attempts (immediate refusal); **2.0–2.1 s measured on Windows** (each refused connect hits the 1 s timeout, so 2 attempts fit the budget) |
 | Breaker open | immediate | immediate |
+
+**Measured live after the refactor** (Windows, three real processes, `curl` against the
+Booking API):
+
+| Situation | HTTP | Time |
+|---|---|---|
+| Payment service stopped, calls 1–3 | 503, reservation stays `PENDING` | 2.14 s, 2.03 s, 2.06 s |
+| Payment service stopped, call 4 (breaker open) | 503 | 0.01 s |
+| Payment service hanging (`PAYMENT_LATENCY_MS=5000`) | 503, reservation stays `PENDING` | 2.08 s |
+| `GET /pitches`, `GET …/slots`, `POST /reservations` during the outage | 200 / 200 / 201 | normal |
+
+In the hanging run, the Payment service finished processing the first attempt after
+5 s and stored one approved charge (`PAY-1000`), although Booking had already answered
+503: this is the "charge succeeded, response lost" case. The second attempt carried the
+same `Idempotency-Key` and created no second payment (`PAY-1001` does not exist), and a
+later retry with that key returns `PAY-1000` with `Idempotent-Replayed: true`, so 0 double
+charges.
 
 `test_worst_case_latency_with_a_hanging_service_stays_within_three_seconds` proves the
 ≤ 3 s bound with a fake clock (no real waiting). The scenario is now **met** for every

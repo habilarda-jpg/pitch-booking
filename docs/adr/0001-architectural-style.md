@@ -141,6 +141,10 @@ Rules: controllers may call application services only (an architecture test,
 controllers, logic stays in the hexagon), and a *consistent mental model* across the two
 backends and the client.
 
+**Path changes.** The original sections above describe the Sprint A layout:
+`api/routes.py` is now `api/controllers/`, `api/schemas.py` is now `api/views/`, and
+`frontend/src/api/` is now `frontend/src/models/`.
+
 **Consequences.** More files than one `routes.py`; the view models must be kept in sync with
 `frontend/src/models/types.ts` by hand. Plain MVC's weakness (fat controllers that talk to
 the database) is avoided because the Model is the hexagon: controllers can only reach use
