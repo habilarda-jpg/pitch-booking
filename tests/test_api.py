@@ -3,11 +3,12 @@ from fastapi.testclient import TestClient
 
 from pitch_booking.api.app import create_app
 from pitch_booking.bootstrap import build_container
+from fakes import FakePaymentGateway
 
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(create_app(build_container(seed=True)))
+    return TestClient(create_app(build_container(seed=True, payment_gateway=FakePaymentGateway())))
 
 
 def test_full_booking_flow(client):

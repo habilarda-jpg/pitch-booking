@@ -27,26 +27,27 @@ def test_create_reservation_prices_it_and_notifies_observers(container, reservat
     assert container.audit_log.entries == [f"ReservationCreated reservation={reservation.id}"]
 
 
-def test_pay_charges_through_adapter_and_confirms(container, reservation):
+def test_pay_charges_through_gateway_and_confirms(container, gateway, reservation):
     container.reservation_service.pay(reservation.id, GOOD_CARD)
     assert reservation.status is ReservationStatus.CONFIRMED
-    assert reservation.payment_reference == container.bank.transactions[0]["txn_id"]
-    assert container.bank.transactions[0]["amount_kurus"] == 130000
+    assert reservation.payment_reference == gateway.charges[0].payment_id
+    assert gateway.charges[0].amount == Decimal("1300.00")
+    assert gateway.charges[0].reference == f"reservation-{reservation.id}"
     assert container.email_notifier.outbox[-1].subject == "Reservation confirmed"
 
 
-def test_declined_payment_keeps_reservation_pending(container, reservation):
+def test_declined_payment_keeps_reservation_pending(container, gateway, reservation):
     with pytest.raises(PaymentDeclinedError):
         container.reservation_service.pay(reservation.id, DECLINED_CARD)
     assert reservation.status is ReservationStatus.PENDING
-    assert container.bank.transactions == []
+    assert gateway.charges == []
 
 
-def test_paying_cancelled_reservation_never_reaches_the_bank(container, reservation):
+def test_paying_cancelled_reservation_never_reaches_the_bank(container, gateway, reservation):
     container.reservation_service.cancel(reservation.id)
     with pytest.raises(InvalidStateTransitionError):
         container.reservation_service.pay(reservation.id, GOOD_CARD)
-    assert container.bank.transactions == []
+    assert gateway.charges == []
 
 
 def test_cancel_publishes_event(container, reservation):

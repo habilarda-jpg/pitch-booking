@@ -46,19 +46,27 @@ when the backend restarts.
 
 You need **uv** (Python 3.12 is installed automatically) and **Node.js 20.19+ or 22.12+**.
 
-### Backend and frontend together (two terminals)
+### Payment service, booking API and frontend (three terminals)
 
-**Terminal 1: backend API** (from the project root):
+**Terminal 1: payment service** (from the project root):
 
 ```powershell
 uv sync
-uv run python -m uvicorn pitch_booking.api.app:app --reload
+uv run python -m uvicorn payment_service.app:app --port 8001
 ```
 
-The API runs on <http://localhost:8000>, and the interactive docs are at
-<http://localhost:8000/docs>. Two demo pitches are seeded on startup.
+**Terminal 2: booking API** (from the project root):
 
-**Terminal 2: frontend** (from the project root):
+```powershell
+uv run python -m uvicorn pitch_booking.api.app:app --port 8000 --reload
+```
+
+The booking API runs on <http://localhost:8000> (docs at <http://localhost:8000/docs>)
+and calls the payment service at `PAYMENT_SERVICE_URL` (default `http://localhost:8001`).
+Two demo pitches are seeded on startup. Browsing and booking work even if the payment
+service is not running; only paying needs it.
+
+**Terminal 3: frontend** (from the project root):
 
 ```powershell
 cd frontend
@@ -72,8 +80,10 @@ and change `VITE_API_URL`. The backend allows CORS from `http://localhost:5173` 
 
 Production build of the frontend: `npm run build` (output goes to `frontend/dist/`).
 
-Mock bank test cards: `4242 4242 4242 4242` is approved and `4000 0000 0000 0002` is
-declined. Any 16-digit card ending in `0002` is declined.
+Test cards: `4242 4242 4242 4242` is approved and `4000 0000 0000 0002` is declined.
+Any 16-digit card ending in `0002` is declined. The payment service contract, test cards
+and fault-injection switches (`PAYMENT_FAILURE_RATE`, `PAYMENT_LATENCY_MS`) are in
+[`docs/api/payment-service.md`](docs/api/payment-service.md).
 
 ### API endpoints
 
@@ -85,7 +95,7 @@ declined. Any 16-digit card ending in `0002` is declined.
 | GET | `/pitches/{id}/slots?day=2026-11-02` | Hourly slots, prices and availability |
 | POST | `/reservations` | Create a reservation (status `PENDING`) |
 | GET | `/reservations/{id}` | Reservation details |
-| POST | `/reservations/{id}/pay` | Pay with the mock bank, which sets status `CONFIRMED` |
+| POST | `/reservations/{id}/pay` | Pay through the payment service, which sets status `CONFIRMED` |
 | POST | `/reservations/{id}/cancel` | Cancel (status `CANCELLED`, slot becomes free again) |
 
 Errors return `{"detail": "..."}` with 400 (invalid input), 402 (payment declined),
@@ -128,14 +138,21 @@ src/pitch_booking/
 │   └── event_publisher.py Observer subject
 ├── infrastructure/    adapters that implement the ports
 │   ├── in_memory_repositories.py
-│   ├── fakebank_sdk.py    pretend third-party payment SDK
-│   ├── payment_adapter.py Adapter: FakeBankClient → PaymentGateway
+│   ├── http_payment_gateway.py  Adapter / ACL: Payment service HTTP API → PaymentGateway
+│   ├── clock.py           SystemClock, FixedClock (Clock port)
 │   └── notifications.py   EmailNotifier, AuditLog observers
 ├── api/               delivery layer (MVC)
 │   ├── controllers/       pitch_controller.py, reservation_controller.py (HTTP ↔ use cases)
 │   ├── views/             pitch_views.py, reservation_views.py (JSON view models)
 │   └── app.py             FastAPI app, error → status mapping, CORS
 └── bootstrap.py       composition root, wires everything together
+src/payment_service/   separate Payment service (FastAPI, port 8001)
+├── domain/            Payment, ChargeRequest, FakeBank, errors
+├── application/       PaymentProcessor (idempotency), PaymentStore port
+├── infrastructure/    in-memory store, fault injection
+├── controllers/       payment_controller.py, health_controller.py
+├── views/             payment view models
+└── app.py
 frontend/              separate React client (talks to the API over HTTP only)
 ├── index.html
 └── src/
@@ -148,6 +165,8 @@ frontend/              separate React client (talks to the API over HTTP only)
     └── format.ts          price, date and time formatting
 tests/
 docs/
+├── api/payment-service.md   M7: Payment service contract
+├── adr/0002-extract-payment-service.md
 ├── domain-model.md        M6: aggregates, bounded contexts, context map, glossary
 ├── adr/0001-architectural-style.md
 └── refactors/001-split-reservation-service.md
@@ -160,7 +179,7 @@ docs/
 | 1 | M1 | Layered package structure, plus `tests/` and `docs/` | `src/pitch_booking/{domain,application,infrastructure,api}/`, `tests/`, `docs/` |
 | 2 | M2 | SOLID refactor (SRP, plus DIP and OCP) with before and after | `docs/refactors/001-split-reservation-service.md`. Naive version is in the git history; refactored version is `src/pitch_booking/application/reservation_service.py` |
 | 3a | M3 | **Factory** (creational) | `src/pitch_booking/domain/factories.py` (`SlotFactory`, `ReservationFactory`) |
-| 3b | M3 | **Adapter** (structural) | `src/pitch_booking/infrastructure/payment_adapter.py` adapts `fakebank_sdk.py` to the `PaymentGateway` port |
+| 3b | M3 | **Adapter** (structural) | Sprint A: `FakeBankPaymentAdapter` adapted an in-process fake bank SDK to the `PaymentGateway` port. Since M7: `src/pitch_booking/infrastructure/http_payment_gateway.py` adapts the Payment service's HTTP API to the same port |
 | 3c | M3 | **Repository** behind an interface | `src/pitch_booking/application/ports.py` (interfaces), `src/pitch_booking/infrastructure/in_memory_repositories.py` (implementations) |
 | 4a | M4 | **Strategy**: pricing | `src/pitch_booking/domain/pricing.py` |
 | 4b | M4 | **State**: reservation lifecycle | `src/pitch_booking/domain/reservation.py` |
@@ -175,10 +194,11 @@ docs/
 - **Factory:** `ReservationFactory` is the only place a `Reservation` is built. It validates
   the e-mail, whole-hour start, 1–3 hours and opening hours, and prices the booking.
   `SlotFactory` generates a day's hourly slots with prices.
-- **Adapter:** `FakeBankClient` has its own vendor-style API
-  (`make_transaction(card_no, amount_kurus, …) -> dict`). `FakeBankPaymentAdapter`
-  converts it to our `PaymentGateway.charge(amount, card, reference) -> txn_id` and turns a
-  decline into `PaymentDeclinedError`.
+- **Adapter:** the Payment service has its own API (`POST /v1/payments`, kuruş,
+  `Idempotency-Key`, `402 DECLINED`). `HttpPaymentGateway` converts it to our
+  `PaymentGateway.charge(amount, card, reference) -> payment_id` and turns a decline into
+  `PaymentDeclinedError`. (In Sprint A the same port was implemented by
+  `FakeBankPaymentAdapter` around an in-process fake SDK.)
 - **Repository:** use cases depend on `PitchRepository` / `ReservationRepository`. The
   in-memory implementations can later be replaced by a SQL implementation.
 - **Strategy:** `NormalPricing`, `PeakHourPricing` and `WeekendPricing` implement

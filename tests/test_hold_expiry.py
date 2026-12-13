@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import MONDAY, at
+from fakes import FakePaymentGateway
 from pitch_booking.api.app import create_app
 from pitch_booking.bootstrap import build_container
 from pitch_booking.domain.errors import InvalidStateTransitionError, SlotUnavailableError
@@ -48,11 +49,11 @@ def test_expired_hold_frees_the_slot(container, clock, pitch, hold):
     assert other.status is ReservationStatus.PENDING
 
 
-def test_expired_hold_cannot_be_paid_and_bank_is_not_charged(container, clock, hold):
+def test_expired_hold_cannot_be_paid_and_bank_is_not_charged(container, clock, gateway, hold):
     clock.advance(PENDING_HOLD + timedelta(minutes=1))
     with pytest.raises(InvalidStateTransitionError, match="hold has expired"):
         container.reservation_service.pay(hold.id, GOOD_CARD)
-    assert container.bank.transactions == []
+    assert gateway.charges == []
 
 
 def test_expired_hold_cannot_be_cancelled(container, clock, hold):
@@ -74,7 +75,7 @@ def test_cancelled_reservation_stays_cancelled(container, clock, hold):
 
 
 def test_api_returns_deadline_and_409_for_expired_hold(clock):
-    client = TestClient(create_app(build_container(seed=True, clock=clock)))
+    client = TestClient(create_app(build_container(seed=True, clock=clock, payment_gateway=FakePaymentGateway())))
     body = {"pitch_id": 1, "customer_email": "a@b.com", "start": "2026-11-02T20:00:00"}
     created = client.post("/reservations", json=body).json()
     assert created["expires_at"] == "2026-11-01T12:15:00"
@@ -85,5 +86,5 @@ def test_api_returns_deadline_and_409_for_expired_hold(clock):
     assert paid.json()["detail"] == "This reservation hold has expired"
 
 
-def test_fixed_clock_is_used_by_default_only_in_tests():
+def test_production_wiring_uses_the_system_clock():
     assert not isinstance(build_container().clock, FixedClock)

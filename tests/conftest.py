@@ -2,6 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 
 import pytest
+from fakes import FakePaymentGateway
 
 from pitch_booking.bootstrap import Container, build_container
 from pitch_booking.domain.pitch import Pitch
@@ -24,8 +25,13 @@ def clock() -> FixedClock:
 
 
 @pytest.fixture
-def container(clock: FixedClock) -> Container:
-    return build_container(clock=clock)
+def gateway() -> FakePaymentGateway:
+    return FakePaymentGateway()
+
+
+@pytest.fixture
+def container(clock: FixedClock, gateway: FakePaymentGateway) -> Container:
+    return build_container(clock=clock, payment_gateway=gateway)
 
 
 @pytest.fixture

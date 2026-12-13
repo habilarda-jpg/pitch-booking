@@ -4,18 +4,20 @@ from decimal import Decimal
 from pitch_booking.application.availability_service import AvailabilityService
 from pitch_booking.application.event_publisher import EventPublisher
 from pitch_booking.application.pitch_service import PitchService
-from pitch_booking.application.ports import Clock
+from pitch_booking.application.ports import Clock, PaymentGateway
 from pitch_booking.application.reservation_service import ReservationService
 from pitch_booking.domain.factories import ReservationFactory, SlotFactory
 from pitch_booking.domain.pricing import PriceCalculator
 from pitch_booking.infrastructure.clock import SystemClock
-from pitch_booking.infrastructure.fakebank_sdk import FakeBankClient
+from pitch_booking.infrastructure.http_payment_gateway import (
+    HttpPaymentGateway,
+    payment_service_url,
+)
 from pitch_booking.infrastructure.in_memory_repositories import (
     InMemoryPitchRepository,
     InMemoryReservationRepository,
 )
 from pitch_booking.infrastructure.notifications import AuditLog, EmailNotifier
-from pitch_booking.infrastructure.payment_adapter import FakeBankPaymentAdapter
 
 
 @dataclass
@@ -25,16 +27,20 @@ class Container:
     availability_service: AvailabilityService
     email_notifier: EmailNotifier
     audit_log: AuditLog
-    bank: FakeBankClient
+    payment_gateway: PaymentGateway
     clock: Clock
 
 
-def build_container(seed: bool = False, clock: Clock | None = None) -> Container:
+def build_container(
+    seed: bool = False,
+    clock: Clock | None = None,
+    payment_gateway: PaymentGateway | None = None,
+) -> Container:
     clock = clock or SystemClock()
+    payment_gateway = payment_gateway or HttpPaymentGateway.for_url(payment_service_url())
     pitches = InMemoryPitchRepository()
     reservations = InMemoryReservationRepository()
     calculator = PriceCalculator()
-    bank = FakeBankClient()
 
     email_notifier = EmailNotifier()
     audit_log = AuditLog()
@@ -49,7 +55,7 @@ def build_container(seed: bool = False, clock: Clock | None = None) -> Container
             pitches,
             reservations,
             ReservationFactory(calculator),
-            FakeBankPaymentAdapter(bank),
+            payment_gateway,
             publisher,
             clock,
         ),
@@ -58,7 +64,7 @@ def build_container(seed: bool = False, clock: Clock | None = None) -> Container
         ),
         email_notifier=email_notifier,
         audit_log=audit_log,
-        bank=bank,
+        payment_gateway=payment_gateway,
         clock=clock,
     )
     if seed:
