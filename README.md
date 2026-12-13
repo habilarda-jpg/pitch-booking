@@ -156,16 +156,17 @@ src/payment_service/   separate Payment service (FastAPI, port 8001)
 ├── controllers/       payment_controller.py, health_controller.py
 ├── views/             payment view models
 └── app.py
-frontend/              separate React client (talks to the API over HTTP only)
+frontend/              separate React client, MVC (talks to the API over HTTP only)
 ├── index.html
 └── src/
-    ├── api/               all HTTP calls: client.ts, pitches.ts, reservations.ts, types.ts
-    ├── pages/             PitchListPage, PitchDetailPage, MyReservationsPage
-    ├── components/        NavBar, ReservationCard, StatusBadge, Feedback (alerts, loading)
-    ├── styles/            theme.css (all color variables), app.css
-    ├── router.ts          tiny hash router
-    ├── storage.ts         remembers "my reservations" IDs in localStorage
-    └── format.ts          price, date and time formatting
+    ├── models/            types.ts, http.ts, pitchModel.ts, reservationModel.ts (all HTTP calls),
+    │                      savedReservations.ts (localStorage), time.ts
+    ├── controllers/       hooks: usePitches, useSlots, useBooking, useReservations,
+    │                      useReservationActions, useHoldTimer, useRoute, useSavedReservationCount
+    ├── views/             App.tsx, pages/ (PitchList, PitchDetail, MyReservations, NotFound),
+    │                      components/ (SlotBoard, BookingPanel, ReservationTicket, HoldTimer,
+    │                      PaymentUnavailable, StatusBadge, …), format.ts; presentation only
+    └── styles/            theme.css (all colour/type variables), app.css
 tests/
 docs/
 ├── api/payment-service.md   M7: Payment service contract
@@ -223,19 +224,29 @@ docs/
 
 ## Frontend design notes
 
-- **Palette:** white and very light green-gray surfaces, one pitch-green primary
-  (`#15803d`) for buttons, links and active states, a dark green (`#14532d`) for headings,
-  and neutral grays for secondary text. Every color is a CSS variable in
-  `frontend/src/styles/theme.css`; `app.css` uses only those variables.
-- **Slots:** a grid of large buttons. Available = green outline, selected = solid green,
-  booked or past = grayed out and disabled. Each slot shows its price.
-- **Status badges:** Pending = amber, Confirmed = green, Cancelled = gray.
-- **Feedback:** loading spinners, success and error alerts that show the API's `detail`
-  text, and an inline "Cancel this reservation?" confirmation.
-- **Accessibility:** labelled inputs, visible focus rings, a skip link, `aria-pressed` on
-  slots, and text/background contrast of at least 4.5:1.
-- **Responsive:** the layout goes from two columns (slots and booking panel) on desktop
-  to one column on mobile, with a simple sticky top navigation.
+The client was redesigned in Sprint B with a "matchday" look instead of a generic
+dashboard: warm paper background, deep pitch-ink surfaces, one floodlight-lime accent,
+Barlow Condensed for display type and tabular numerals for every time and price.
+
+- **MVC:** `models/` hold the API types and the only `fetch` calls; `controllers/` are
+  custom hooks that load data, call the models and keep UI state; `views/` render props
+  and call controller functions, with no `fetch` and no business rules.
+- **Pitch list:** an editorial hero with a tariff board (×1.0 / ×1.3 / ×1.5) and pitch cards
+  with a drawn pitch.
+- **Pitch detail:** a 7-day strip plus a date input, slots grouped into *Day* and *Evening*
+  with the price on each slot (free = green outline, selected = lime, booked/past = struck
+  through and disabled), and a sticky booking panel with a 1/2/3-hour segmented control.
+- **My reservations:** ticket-style cards with a date stub, status badges (Pending payment,
+  Confirmed, Cancelled, Expired), a live hold countdown and progress bar with the
+  deadline, the pay form, and a two-step cancel.
+- **Payment outage (503):** a dedicated panel says nothing was charged and the slot is
+  still held until the deadline, with a "Try payment again" button.
+- **Accessibility:** labelled inputs, native radio inputs for duration, `aria-pressed` on
+  slots and days, a progress bar with `aria-valuetext`, a skip link, visible focus rings
+  (blue on light, lime on dark), 44 px touch targets, `prefers-reduced-motion`, and text
+  contrast of at least 4.5:1 for all text/background pairs in `theme.css`.
+- **Responsive:** two columns on desktop, one column under 960 px; on phones the top bar
+  stacks, the day strip scrolls and the ticket stub becomes a header row.
 
 ## Code conventions
 

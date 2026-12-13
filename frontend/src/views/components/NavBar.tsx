@@ -1,4 +1,5 @@
-import { links, type Route } from "../router";
+import { links, type Route } from "../../controllers/useRoute";
+import { Logo } from "./Logo";
 
 interface NavBarProps {
   route: Route;
@@ -13,11 +14,9 @@ export function NavBar({ route, reservationCount }: NavBarProps) {
     <header className="topbar">
       <div className="topbar__inner">
         <a className="brand" href={links.pitches}>
-          <span className="brand__mark" aria-hidden="true">
-            ⚽
-          </span>
-          <span>
-            Pitch<strong>Booking</strong>
+          <Logo />
+          <span className="brand__name">
+            Pitch<span className="brand__accent">Booking</span>
           </span>
         </a>
         <nav aria-label="Main">
@@ -28,14 +27,10 @@ export function NavBar({ route, reservationCount }: NavBarProps) {
               </a>
             </li>
             <li>
-              <a
-                className="nav__link"
-                href={links.reservations}
-                aria-current={onReservations ? "page" : undefined}
-              >
+              <a className="nav__link" href={links.reservations} aria-current={onReservations ? "page" : undefined}>
                 My reservations
                 {reservationCount > 0 && (
-                  <span className="nav__count" aria-label={`${reservationCount} saved`}>
+                  <span className="nav__count" aria-label={`, ${reservationCount} saved`}>
                     {reservationCount}
                   </span>
                 )}

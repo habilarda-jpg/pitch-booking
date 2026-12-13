@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-type AlertKind = "success" | "error" | "info";
+type AlertKind = "success" | "error" | "info" | "warning";
 
 interface AlertProps {
   kind: AlertKind;
@@ -9,7 +9,7 @@ interface AlertProps {
   onDismiss?: () => void;
 }
 
-const ICONS: Record<AlertKind, string> = { success: "✓", error: "!", info: "i" };
+const ICONS: Record<AlertKind, string> = { success: "✓", error: "!", info: "i", warning: "!" };
 
 export function Alert({ kind, title, children, onDismiss }: AlertProps) {
   return (
@@ -41,4 +41,13 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
 
 export function Spinner() {
   return <span className="spinner spinner--small" aria-hidden="true" />;
+}
+
+export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <p className="empty__title">{title}</p>
+      {children}
+    </div>
+  );
 }

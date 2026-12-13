@@ -1,4 +1,4 @@
-import { request } from "./client";
+import { request } from "./http";
 import type { Pitch, Slot } from "./types";
 
 export function listPitches(): Promise<Pitch[]> {

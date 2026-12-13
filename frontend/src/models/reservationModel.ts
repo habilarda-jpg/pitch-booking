@@ -1,4 +1,4 @@
-import { request } from "./client";
+import { request } from "./http";
 import type { NewReservation, Reservation } from "./types";
 
 export function createReservation(data: NewReservation): Promise<Reservation> {

@@ -1,5 +1,6 @@
 const RESERVATIONS_KEY = "pitchBooking.reservationIds";
 const EMAIL_KEY = "pitchBooking.email";
+const CHANGE_EVENT = "pitchBooking:saved-reservations";
 
 function read(key: string): string | null {
   try {
@@ -28,10 +29,20 @@ export function loadReservationIds(): number[] {
 
 export function saveReservationIds(ids: number[]): void {
   write(RESERVATIONS_KEY, JSON.stringify([...new Set(ids)]));
+  window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 export function rememberReservation(id: number): void {
   saveReservationIds([id, ...loadReservationIds()]);
+}
+
+export function onSavedReservationsChange(listener: () => void): () => void {
+  window.addEventListener(CHANGE_EVENT, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(CHANGE_EVENT, listener);
+    window.removeEventListener("storage", listener);
+  };
 }
 
 export function loadEmail(): string {

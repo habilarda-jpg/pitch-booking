@@ -39,7 +39,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
       headers: { "Content-Type": "application/json", ...init.headers },
     });
   } catch {
-    throw new ApiError(0, `Cannot reach the server at ${API_URL}. Is the backend running?`);
+    throw new ApiError(0, `Cannot reach the booking server at ${API_URL}. Is it running?`);
   }
 
   const body: unknown = await response.json().catch(() => null);
@@ -52,4 +52,8 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
+}
+
+export function isPaymentUnavailable(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 503;
 }
