@@ -4,6 +4,7 @@ from pitch_booking.application.ports import PitchRepository, ReservationReposito
 from pitch_booking.domain.errors import NotFoundError
 from pitch_booking.domain.pitch import Pitch
 from pitch_booking.domain.reservation import Reservation
+from pitch_booking.domain.user import UserId
 
 
 class InMemoryPitchRepository(PitchRepository):
@@ -26,6 +27,9 @@ class InMemoryPitchRepository(PitchRepository):
     def list_all(self) -> list[Pitch]:
         return list(self._items.values())
 
+    def list_for_owner(self, owner_id: UserId) -> list[Pitch]:
+        return [p for p in self._items.values() if p.owner_id == owner_id]
+
 
 class InMemoryReservationRepository(ReservationRepository):
     def __init__(self) -> None:
@@ -46,3 +50,6 @@ class InMemoryReservationRepository(ReservationRepository):
 
     def list_for_pitch(self, pitch_id: int) -> list[Reservation]:
         return [r for r in self._items.values() if r.pitch_id == pitch_id]
+
+    def list_for_customer(self, customer_id: UserId) -> list[Reservation]:
+        return [r for r in self._items.values() if r.customer_id == customer_id]

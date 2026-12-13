@@ -5,6 +5,7 @@ import pytest
 from conftest import MONDAY, at
 from pitch_booking.domain.errors import InvalidStateTransitionError
 from pitch_booking.domain.reservation import Reservation, ReservationStatus
+from pitch_booking.domain.user import UserId
 
 
 @pytest.fixture
@@ -12,6 +13,7 @@ def reservation() -> Reservation:
     return Reservation(
         id=1,
         pitch_id=1,
+        customer_id=UserId("user-ali"),
         customer_email="ali@example.com",
         start=at(MONDAY, 20),
         hours=1,

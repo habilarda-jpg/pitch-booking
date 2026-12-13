@@ -2,7 +2,7 @@ from datetime import date
 
 from fastapi import APIRouter, status
 
-from pitch_booking.api.controllers.dependencies import ContainerDep
+from pitch_booking.api.controllers.dependencies import ContainerDep, CurrentUser
 from pitch_booking.api.views.pitch_views import (
     PitchCreateRequest,
     PitchView,
@@ -19,13 +19,15 @@ def list_pitches(c: ContainerDep) -> list[PitchView]:
 
 
 @router.post("", response_model=PitchView, status_code=status.HTTP_201_CREATED)
-def create_pitch(body: PitchCreateRequest, c: ContainerDep) -> PitchView:
-    return PitchView.of(c.pitch_service.register_pitch(body.name, body.owner_id, body.hourly_price))
+def create_pitch(body: PitchCreateRequest, user: CurrentUser, c: ContainerDep) -> PitchView:
+    return PitchView.of(c.pitch_service.register_pitch(body.name, user.user_id, body.hourly_price))
 
 
 @router.patch("/{pitch_id}/price", response_model=PitchView)
-def change_price(pitch_id: int, body: PriceUpdateRequest, c: ContainerDep) -> PitchView:
-    return PitchView.of(c.pitch_service.change_price(pitch_id, body.owner_id, body.hourly_price))
+def change_price(
+    pitch_id: int, body: PriceUpdateRequest, user: CurrentUser, c: ContainerDep
+) -> PitchView:
+    return PitchView.of(c.pitch_service.change_price(pitch_id, user.user_id, body.hourly_price))
 
 
 @router.get("/{pitch_id}/slots", response_model=list[SlotView])

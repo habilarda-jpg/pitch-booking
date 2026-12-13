@@ -5,6 +5,7 @@ import pytest
 
 from conftest import MONDAY, SATURDAY, at
 from pitch_booking.domain.pitch import Pitch
+from pitch_booking.domain.user import UserId
 from pitch_booking.domain.pricing import (
     NormalPricing,
     PeakHourPricing,
@@ -13,7 +14,7 @@ from pitch_booking.domain.pricing import (
     WeekendPricing,
 )
 
-PITCH = Pitch(id=1, name="Arena", owner_id=1, hourly_price=Decimal("1000"))
+PITCH = Pitch(id=1, name="Arena", owner_id=UserId("owner-1"), hourly_price=Decimal("1000"))
 
 
 @pytest.fixture
@@ -64,6 +65,6 @@ def test_new_strategy_can_be_added_without_changing_calculator():
 
 
 def test_price_follows_owner_price_change(calculator):
-    pitch = Pitch(id=2, name="B", owner_id=5, hourly_price=Decimal("1000"))
-    pitch.change_price(5, Decimal("1200"))
+    pitch = Pitch(id=2, name="B", owner_id=UserId("owner-5"), hourly_price=Decimal("1000"))
+    pitch.change_price(UserId("owner-5"), Decimal("1200"))
     assert calculator.hourly_price(pitch, at(MONDAY, 10)) == Decimal("1200.00")

@@ -8,7 +8,6 @@ from pitch_booking.domain.reservation import Reservation
 
 class ReservationCreateRequest(BaseModel):
     pitch_id: int
-    customer_email: str
     start: datetime
     hours: int = 1
 

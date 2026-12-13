@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import MONDAY, at
+from conftest import ALI, MONDAY, OWNER, VELI, at
 from pitch_booking.domain.errors import InvalidReservationError, SlotUnavailableError
 
 
@@ -26,33 +26,33 @@ def test_slots_show_price_for_that_hour(container, pitch):
 
 
 def test_booked_hours_become_unavailable(container, pitch):
-    container.reservation_service.create_reservation(pitch.id, "a@b.com", at(MONDAY, 19), hours=2)
+    container.reservation_service.create_reservation(pitch.id, ALI, at(MONDAY, 19), hours=2)
     slots = slots_by_hour(container, pitch)
     assert [h for h, s in slots.items() if not s.available] == [19, 20]
 
 
 def test_cancelling_frees_the_slot(container, pitch):
-    r = container.reservation_service.create_reservation(pitch.id, "a@b.com", at(MONDAY, 19))
-    container.reservation_service.cancel(r.id)
+    r = container.reservation_service.create_reservation(pitch.id, ALI, at(MONDAY, 19))
+    container.reservation_service.cancel(r.id, ALI.user_id)
     assert slots_by_hour(container, pitch)[19].available
 
 
 def test_overlapping_reservation_is_rejected(container, pitch):
-    container.reservation_service.create_reservation(pitch.id, "a@b.com", at(MONDAY, 19), hours=2)
+    container.reservation_service.create_reservation(pitch.id, ALI, at(MONDAY, 19), hours=2)
     with pytest.raises(SlotUnavailableError):
-        container.reservation_service.create_reservation(pitch.id, "c@d.com", at(MONDAY, 20))
+        container.reservation_service.create_reservation(pitch.id, VELI, at(MONDAY, 20))
 
 
 def test_adjacent_reservations_are_allowed(container, pitch):
-    container.reservation_service.create_reservation(pitch.id, "a@b.com", at(MONDAY, 19))
-    r = container.reservation_service.create_reservation(pitch.id, "c@d.com", at(MONDAY, 20))
+    container.reservation_service.create_reservation(pitch.id, ALI, at(MONDAY, 19))
+    r = container.reservation_service.create_reservation(pitch.id, VELI, at(MONDAY, 20))
     assert r.start == at(MONDAY, 20)
 
 
 def test_same_hour_on_another_pitch_is_independent(container, pitch):
-    other = container.pitch_service.register_pitch("Arena 2", owner_id=10, hourly_price=Decimal("900"))
-    container.reservation_service.create_reservation(pitch.id, "a@b.com", at(MONDAY, 19))
-    r = container.reservation_service.create_reservation(other.id, "c@d.com", at(MONDAY, 19))
+    other = container.pitch_service.register_pitch("Arena 2", owner_id=OWNER.user_id, hourly_price=Decimal("900"))
+    container.reservation_service.create_reservation(pitch.id, ALI, at(MONDAY, 19))
+    r = container.reservation_service.create_reservation(other.id, VELI, at(MONDAY, 19))
     assert r.pitch_id == other.id
 
 
@@ -68,4 +68,4 @@ def test_same_hour_on_another_pitch_is_independent(container, pitch):
 )
 def test_invalid_slots_are_rejected(container, pitch, start, hours):
     with pytest.raises(InvalidReservationError):
-        container.reservation_service.create_reservation(pitch.id, "a@b.com", start, hours)
+        container.reservation_service.create_reservation(pitch.id, ALI, start, hours)

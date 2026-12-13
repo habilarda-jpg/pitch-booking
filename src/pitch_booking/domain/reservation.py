@@ -4,8 +4,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 from pitch_booking.domain.errors import InvalidStateTransitionError
+from pitch_booking.domain.user import UserId
 
 
 class ReservationStatus(StrEnum):
@@ -76,10 +78,16 @@ class ExpiredState(ReservationState):
         raise InvalidStateTransitionError("This reservation hold has expired")
 
 
+STATE_BY_STATUS: dict[ReservationStatus, type[ReservationState]] = {
+    state.status: state for state in (PendingState, ConfirmedState, CancelledState, ExpiredState)
+}
+
+
 @dataclass
 class Reservation:
     id: int
     pitch_id: int
+    customer_id: UserId
     customer_email: str
     start: datetime
     hours: int
@@ -87,6 +95,10 @@ class Reservation:
     created_at: datetime
     payment_reference: str | None = None
     _state: ReservationState = field(default_factory=PendingState, repr=False)
+
+    @classmethod
+    def restore(cls, status: ReservationStatus, **fields: Any) -> Reservation:
+        return cls(**fields, _state=STATE_BY_STATUS[status]())
 
     @property
     def status(self) -> ReservationStatus:
@@ -99,6 +111,9 @@ class Reservation:
     @property
     def expires_at(self) -> datetime:
         return self.created_at + PENDING_HOLD
+
+    def belongs_to(self, user_id: UserId) -> bool:
+        return user_id == self.customer_id
 
     @property
     def is_active(self) -> bool:

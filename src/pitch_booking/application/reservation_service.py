@@ -3,12 +3,13 @@ from datetime import datetime
 from pitch_booking.application.event_publisher import EventPublisher
 from pitch_booking.application.hold_expiry import PendingHoldExpiry
 from pitch_booking.application.ports import (
+    AuthenticatedUser,
     Clock,
     PaymentGateway,
     PitchRepository,
     ReservationRepository,
 )
-from pitch_booking.domain.errors import SlotUnavailableError
+from pitch_booking.domain.errors import NotFoundError, SlotUnavailableError
 from pitch_booking.domain.events import (
     ReservationCancelled,
     ReservationConfirmed,
@@ -16,6 +17,7 @@ from pitch_booking.domain.events import (
 )
 from pitch_booking.domain.factories import ReservationFactory
 from pitch_booking.domain.reservation import Reservation
+from pitch_booking.domain.user import UserId
 
 
 class ReservationService:
@@ -37,11 +39,17 @@ class ReservationService:
         self._expiry = PendingHoldExpiry(reservations, clock)
 
     def create_reservation(
-        self, pitch_id: int, customer_email: str, start: datetime, hours: int = 1
+        self, pitch_id: int, customer: AuthenticatedUser, start: datetime, hours: int = 1
     ) -> Reservation:
         pitch = self._pitches.get(pitch_id)
         reservation = self._factory.create(
-            self._reservations.next_id(), pitch, customer_email, start, hours, self._clock.now()
+            self._reservations.next_id(),
+            pitch,
+            customer.user_id,
+            customer.email,
+            start,
+            hours,
+            self._clock.now(),
         )
         existing = self._expiry.refresh(self._reservations.list_for_pitch(pitch_id))
         if any(r.overlaps(reservation.start, reservation.end) for r in existing):
@@ -50,11 +58,14 @@ class ReservationService:
         self._publisher.publish(ReservationCreated(reservation))
         return reservation
 
-    def get_reservation(self, reservation_id: int) -> Reservation:
-        return self._load(reservation_id)
+    def get_reservation(self, reservation_id: int, customer_id: UserId) -> Reservation:
+        return self._load(reservation_id, customer_id)
 
-    def pay(self, reservation_id: int, card_number: str) -> Reservation:
-        reservation = self._load(reservation_id)
+    def list_for_customer(self, customer_id: UserId) -> list[Reservation]:
+        return self._expiry.refresh(self._reservations.list_for_customer(customer_id))
+
+    def pay(self, reservation_id: int, customer_id: UserId, card_number: str) -> Reservation:
+        reservation = self._load(reservation_id, customer_id)
         reservation.ensure_can_confirm()
         transaction_id = self._payment_gateway.charge(
             reservation.price, card_number, f"reservation-{reservation.id}"
@@ -64,12 +75,15 @@ class ReservationService:
         self._publisher.publish(ReservationConfirmed(reservation))
         return reservation
 
-    def cancel(self, reservation_id: int) -> Reservation:
-        reservation = self._load(reservation_id)
+    def cancel(self, reservation_id: int, customer_id: UserId) -> Reservation:
+        reservation = self._load(reservation_id, customer_id)
         reservation.cancel()
         self._reservations.save(reservation)
         self._publisher.publish(ReservationCancelled(reservation))
         return reservation
 
-    def _load(self, reservation_id: int) -> Reservation:
-        return self._expiry.refresh_one(self._reservations.get(reservation_id))
+    def _load(self, reservation_id: int, customer_id: UserId) -> Reservation:
+        reservation = self._reservations.get(reservation_id)
+        if not reservation.belongs_to(customer_id):
+            raise NotFoundError(f"Reservation {reservation_id} not found")
+        return self._expiry.refresh_one(reservation)

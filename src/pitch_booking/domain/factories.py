@@ -6,6 +6,7 @@ from pitch_booking.domain.pitch import Pitch
 from pitch_booking.domain.pricing import PriceCalculator
 from pitch_booking.domain.reservation import Reservation
 from pitch_booking.domain.slot import OpeningHours, Slot
+from pitch_booking.domain.user import UserId
 
 
 class SlotFactory:
@@ -42,6 +43,7 @@ class ReservationFactory:
         self,
         reservation_id: int,
         pitch: Pitch,
+        customer_id: UserId,
         customer_email: str,
         start: datetime,
         hours: int,
@@ -58,6 +60,7 @@ class ReservationFactory:
         return Reservation(
             id=reservation_id,
             pitch_id=pitch.id,
+            customer_id=customer_id,
             customer_email=customer_email,
             start=start,
             hours=hours,

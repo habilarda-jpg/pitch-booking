@@ -8,27 +8,22 @@ from pitch_booking.domain.slot import Slot
 
 
 class PitchCreateRequest(BaseModel):
-    name: str = Field(min_length=1)
-    owner_id: int
-    hourly_price: Decimal = Field(gt=0)
+    name: str = Field(min_length=1, max_length=80)
+    hourly_price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
 
 
 class PriceUpdateRequest(BaseModel):
-    owner_id: int
-    hourly_price: Decimal = Field(gt=0)
+    hourly_price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
 
 
 class PitchView(BaseModel):
     id: int
     name: str
-    owner_id: int
     hourly_price: Decimal
 
     @classmethod
     def of(cls, pitch: Pitch) -> "PitchView":
-        return cls(
-            id=pitch.id, name=pitch.name, owner_id=pitch.owner_id, hourly_price=pitch.hourly_price
-        )
+        return cls(id=pitch.id, name=pitch.name, hourly_price=pitch.hourly_price)
 
 
 class SlotView(BaseModel):

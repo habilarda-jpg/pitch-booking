@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import MONDAY, at
+from conftest import ALI, MONDAY, OWNER, at
 from payment_service.app import create_app as create_payment_app
 from payment_service.infrastructure.fault_injection import FaultInjector, FaultSettings
 from payment_service.infrastructure.in_memory_store import InMemoryPaymentStore
@@ -56,9 +56,9 @@ def test_invalid_card_maps_to_domain_error(gateway):
 
 def test_booking_pays_through_the_real_payment_service(gateway, store, clock):
     container = build_container(clock=clock, payment_gateway=gateway)
-    pitch = container.pitch_service.register_pitch("Arena", owner_id=1, hourly_price=Decimal("1000"))
-    reservation = container.reservation_service.create_reservation(pitch.id, "a@b.com", at(MONDAY, 20))
-    container.reservation_service.pay(reservation.id, GOOD_CARD)
+    pitch = container.pitch_service.register_pitch("Arena", owner_id=OWNER.user_id, hourly_price=Decimal("1000"))
+    reservation = container.reservation_service.create_reservation(pitch.id, ALI, at(MONDAY, 20))
+    container.reservation_service.pay(reservation.id, ALI.user_id, GOOD_CARD)
     assert reservation.status is ReservationStatus.CONFIRMED
     assert reservation.payment_reference == store.all()[0].payment_id
 

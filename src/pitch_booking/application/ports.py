@@ -1,10 +1,12 @@
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
 from pitch_booking.domain.events import ReservationEvent
 from pitch_booking.domain.pitch import Pitch
 from pitch_booking.domain.reservation import Reservation
+from pitch_booking.domain.user import UserId
 
 
 class PitchRepository(ABC):
@@ -20,6 +22,9 @@ class PitchRepository(ABC):
     @abstractmethod
     def list_all(self) -> list[Pitch]: ...
 
+    @abstractmethod
+    def list_for_owner(self, owner_id: UserId) -> list[Pitch]: ...
+
 
 class ReservationRepository(ABC):
     @abstractmethod
@@ -33,6 +38,9 @@ class ReservationRepository(ABC):
 
     @abstractmethod
     def list_for_pitch(self, pitch_id: int) -> list[Reservation]: ...
+
+    @abstractmethod
+    def list_for_customer(self, customer_id: UserId) -> list[Reservation]: ...
 
 
 class PaymentGateway(ABC):
@@ -48,3 +56,18 @@ class Clock(ABC):
 class ReservationObserver(ABC):
     @abstractmethod
     def notify(self, event: ReservationEvent) -> None: ...
+
+
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    user_id: UserId
+    email: str
+
+
+class AuthenticationError(Exception):
+    pass
+
+
+class TokenVerifier(ABC):
+    @abstractmethod
+    def verify(self, token: str) -> AuthenticatedUser: ...

@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import MONDAY, at
+from conftest import ALI, MONDAY, OWNER, at, bearer
 from fakes import FakePaymentGateway
 from pitch_booking.api.app import create_app
 from pitch_booking.application.ports import PaymentGateway
@@ -254,13 +254,14 @@ def test_payment_outage_returns_503_and_keeps_reservation_pending(fake_time):
     assert client.get("/pitches/1/slots", params={"day": "2027-01-04"}).status_code == 200
     created = client.post(
         "/reservations",
-        json={"pitch_id": 1, "customer_email": "a@b.com", "start": "2027-01-04T20:00:00"},
+        json={"pitch_id": 1, "start": "2027-01-04T20:00:00"},
+        headers=bearer("a@b.com"),
     )
     assert created.status_code == 201
-    paid = client.post(f"/reservations/{created.json()['id']}/pay", json={"card_number": CARD})
+    paid = client.post(f"/reservations/{created.json()['id']}/pay", json={"card_number": CARD}, headers=bearer("a@b.com"))
     assert paid.status_code == 503
     assert paid.json()["detail"] == "Payment service is temporarily unavailable, please try again"
-    assert client.get(f"/reservations/{created.json()['id']}").json()["status"] == "PENDING"
+    assert client.get(f"/reservations/{created.json()['id']}", headers=bearer("a@b.com")).json()["status"] == "PENDING"
 
 
 class FlakyGateway(FakePaymentGateway):
@@ -277,12 +278,12 @@ class FlakyGateway(FakePaymentGateway):
 def test_user_can_retry_after_outage(clock):
     gateway = FlakyGateway()
     container = build_container(clock=clock, payment_gateway=gateway)
-    pitch = container.pitch_service.register_pitch("Arena", owner_id=1, hourly_price=Decimal("1000"))
-    r = container.reservation_service.create_reservation(pitch.id, "a@b.com", at(MONDAY, 20))
+    pitch = container.pitch_service.register_pitch("Arena", owner_id=OWNER.user_id, hourly_price=Decimal("1000"))
+    r = container.reservation_service.create_reservation(pitch.id, ALI, at(MONDAY, 20))
     with pytest.raises(PaymentUnavailableError):
-        container.reservation_service.pay(r.id, CARD)
+        container.reservation_service.pay(r.id, ALI.user_id, CARD)
     assert r.status is ReservationStatus.PENDING
     gateway.outage = False
-    container.reservation_service.pay(r.id, CARD)
+    container.reservation_service.pay(r.id, ALI.user_id, CARD)
     assert r.status is ReservationStatus.CONFIRMED
     assert len(gateway.charges) == 1
