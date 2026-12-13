@@ -5,10 +5,10 @@ from decimal import Decimal
 import pytest
 from fakes import FakePaymentGateway
 
-import payment_service.app as payment_app
+import payment_service.bootstrap as payment_bootstrap
 import pitch_booking.bootstrap as bootstrap
 from conftest import ALI, MONDAY, OWNER, at, user
-from payment_service.infrastructure.in_memory_store import InMemoryPaymentStore
+from payment_service.infrastructure.in_memory_store import InMemoryWalletLedger
 from pitch_booking.application.event_publisher import EventPublisher
 from pitch_booking.application.ports import UnitOfWork
 from pitch_booking.application.reservation_service import ReservationService
@@ -144,10 +144,11 @@ def test_demo_pitches_are_only_seeded_into_memory():
     assert len(build_container(seed=True, payment_gateway=FakePaymentGateway()).pitch_service.list_pitches()) == 2
 
 
-def test_payment_store_defaults_to_memory_and_refuses_it_in_production(monkeypatch):
-    assert isinstance(payment_app.store_from_env({}), InMemoryPaymentStore)
-    with pytest.raises(payment_app.ConfigurationError, match="local development only"):
-        payment_app.store_from_env({"APP_ENV": "production"})
-    monkeypatch.setattr(payment_app, "PostgresPaymentStore", lambda url: f"postgres:{url}")
-    assert payment_app.store_from_env({"PAYMENT_DATABASE_URL": "postgresql://p"}) == "postgres:postgresql://p"
-
+def test_payment_store_defaults_to_memory_and_postgres_with_a_url(monkeypatch):
+    storage = payment_bootstrap.storage_for(payment_bootstrap.PaymentSettings())
+    assert isinstance(storage.ledger, InMemoryWalletLedger)
+    assert not storage.persistent
+    monkeypatch.setattr(payment_bootstrap, "PaymentDatabase", lambda url: f"db:{url}")
+    storage = payment_bootstrap.storage_for(payment_bootstrap.PaymentSettings(database_url="postgresql://p"))
+    assert isinstance(storage.ledger, payment_bootstrap.PostgresWalletLedger)
+    assert storage.persistent

@@ -25,6 +25,8 @@ services:
         sync: false
       - key: PAYMENT_SERVICE_URL
         sync: false
+      - key: INTERNAL_SERVICE_TOKEN
+        sync: false
 
   - type: web
     name: pitch-payment-service
@@ -43,6 +45,14 @@ services:
       - key: TZ
         value: Europe/Istanbul
       - key: PAYMENT_DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: INTERNAL_SERVICE_TOKEN
         sync: false
       - key: PAYMENT_FAILURE_RATE
         value: "0"

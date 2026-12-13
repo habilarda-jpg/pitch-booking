@@ -1,62 +1,63 @@
-import os
-from collections.abc import Mapping
-
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from payment_service.application.payment_processor import PaymentProcessor
-from payment_service.application.ports import PaymentStore
-from payment_service.controllers import health_controller, payment_controller
-from payment_service.domain.bank import FakeBank
+from payment_service.bootstrap import PaymentContainer, build_container
+from payment_service.controllers import (
+    card_controller,
+    health_controller,
+    payment_controller,
+    wallet_controller,
+)
 from payment_service.domain.errors import (
     CardDeclinedError,
+    CardNotFoundError,
+    EntryNotFoundError,
     IdempotencyConflictError,
+    InsufficientBalanceError,
+    InvalidAmountError,
+    InvalidCardError,
+    NothingToRefundError,
     PaymentError,
-    PaymentNotFoundError,
 )
-from payment_service.infrastructure.fault_injection import (
-    FaultInjector,
-    FaultSettings,
-    InjectedFaultError,
-)
-from payment_service.infrastructure.in_memory_store import InMemoryPaymentStore
-from payment_service.infrastructure.postgres_store import PostgresPaymentStore
+from payment_service.infrastructure.fault_injection import InjectedFaultError
 
 STATUS_BY_ERROR: dict[type[PaymentError], int] = {
     CardDeclinedError: status.HTTP_402_PAYMENT_REQUIRED,
+    InsufficientBalanceError: status.HTTP_402_PAYMENT_REQUIRED,
+    InvalidCardError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    InvalidAmountError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    CardNotFoundError: status.HTTP_404_NOT_FOUND,
+    EntryNotFoundError: status.HTTP_404_NOT_FOUND,
     IdempotencyConflictError: status.HTTP_409_CONFLICT,
-    PaymentNotFoundError: status.HTTP_404_NOT_FOUND,
+    NothingToRefundError: status.HTTP_409_CONFLICT,
 }
 
-
-class ConfigurationError(RuntimeError):
-    pass
+PRIVATE_ERROR_FIELDS = ("input", "ctx", "url")
 
 
-def store_from_env(environ: Mapping[str, str] = os.environ) -> PaymentStore:
-    url = environ.get("PAYMENT_DATABASE_URL", "").strip()
-    if url:
-        return PostgresPaymentStore(url)
-    if environ.get("APP_ENV", "").strip().lower() == "production":
-        raise ConfigurationError(
-            "APP_ENV=production requires PAYMENT_DATABASE_URL: the in-memory payment store "
-            "is for local development only"
-        )
-    return InMemoryPaymentStore()
-
-
-def create_app(store: PaymentStore | None = None, faults: FaultInjector | None = None) -> FastAPI:
-    app = FastAPI(title="Payment Service", version="1.0.0")
-    app.state.store = store or store_from_env()
-    app.state.processor = PaymentProcessor(app.state.store, FakeBank())
-    app.state.faults = faults or FaultInjector(FaultSettings.from_env())
+def create_app(container: PaymentContainer | None = None) -> FastAPI:
+    app = FastAPI(title="Payment Service", version="2.0.0")
+    app.state.container = container or build_container()
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(app.state.container.settings.allowed_origins),
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    )
     app.include_router(health_controller.router)
+    app.include_router(card_controller.router)
+    app.include_router(wallet_controller.router)
     app.include_router(payment_controller.router)
 
     @app.exception_handler(PaymentError)
     def handle_payment_error(request: Request, exc: PaymentError) -> JSONResponse:
         code = STATUS_BY_ERROR.get(type(exc), status.HTTP_400_BAD_REQUEST)
-        return JSONResponse(status_code=code, content={"detail": str(exc), "code": exc.code})
+        content: dict[str, object] = {"detail": str(exc), "code": exc.code}
+        if isinstance(exc, InsufficientBalanceError):
+            content |= {"balance_kurus": exc.balance_kurus, "required_kurus": exc.required_kurus}
+        return JSONResponse(status_code=code, content=content)
 
     @app.exception_handler(InjectedFaultError)
     def handle_injected_fault(request: Request, exc: InjectedFaultError) -> JSONResponse:
@@ -64,6 +65,13 @@ def create_app(store: PaymentStore | None = None, faults: FaultInjector | None =
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"detail": str(exc), "code": "UNAVAILABLE"},
         )
+
+    @app.exception_handler(RequestValidationError)
+    def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = [
+            {k: v for k, v in error.items() if k not in PRIVATE_ERROR_FIELDS} for error in exc.errors()
+        ]
+        return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": errors})
 
     return app
 

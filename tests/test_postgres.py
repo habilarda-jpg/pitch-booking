@@ -10,10 +10,6 @@ from fakes import FakePaymentGateway
 from fastapi.testclient import TestClient
 
 from conftest import ALI, MONDAY, NOW, OWNER, VELI, at, bearer, user
-from payment_service.app import create_app as create_payment_app
-from payment_service.domain.payment import Payment, PaymentStatus
-from payment_service.infrastructure.fault_injection import FaultInjector, FaultSettings
-from payment_service.infrastructure.postgres_store import PostgresPaymentStore
 from pitch_booking.api.app import create_app
 from pitch_booking.bootstrap import Settings, build_container
 from pitch_booking.domain.errors import NotFoundError, SlotUnavailableError
@@ -40,7 +36,7 @@ def schema():
 def clean_tables():
     with psycopg.connect(DATABASE_URL, autocommit=True) as conn:
         conn.execute("truncate booking.reservations, booking.pitches restart identity cascade")
-        conn.execute("truncate payment.payments")
+        conn.execute("truncate payment.wallet_entries, payment.wallets, payment.cards")
 
 
 @pytest.fixture
@@ -166,29 +162,6 @@ def test_api_flow_against_postgres(clock):
     container.storage.pitches._db.close()
 
 
-def test_payment_store_round_trip_and_idempotency():
-    store = PostgresPaymentStore(DATABASE_URL)
-    client = TestClient(create_payment_app(store=store, faults=FaultInjector(FaultSettings())))
-    body = {"amount_kurus": 156000, "card_number": "4242424242424242", "reference": "reservation-1"}
-    first = client.post("/v1/payments", json=body, headers={"Idempotency-Key": "reservation-1"})
-    second = client.post("/v1/payments", json=body, headers={"Idempotency-Key": "reservation-1"})
-    assert first.status_code == second.status_code == 201
-    assert second.headers["Idempotent-Replayed"] == "true"
-    assert first.json() == second.json()
-    assert client.get(f"/v1/payments/{first.json()['payment_id']}").json() == first.json()
-    [stored] = store.all()
-    assert stored == Payment(
-        payment_id=first.json()["payment_id"],
-        idempotency_key="reservation-1",
-        request_fingerprint=stored.request_fingerprint,
-        amount_kurus=156000,
-        reference="reservation-1",
-        card_last4="4242",
-        status=PaymentStatus.APPROVED,
-    )
-    store.close()
-
-
 def test_row_level_security_is_enabled_on_every_table():
     with psycopg.connect(DATABASE_URL) as conn:
         rows = conn.execute(
@@ -202,7 +175,9 @@ def test_row_level_security_is_enabled_on_every_table():
     assert {(schema, table) for schema, table, _ in rows} == {
         ("booking", "pitches"),
         ("booking", "reservations"),
-        ("payment", "payments"),
+        ("payment", "cards"),
+        ("payment", "wallets"),
+        ("payment", "wallet_entries"),
     }
     assert all(enabled for _, _, enabled in rows)
     assert policies == (0,)

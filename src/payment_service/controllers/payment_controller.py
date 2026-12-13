@@ -1,31 +1,54 @@
-from typing import Annotated
+from fastapi import APIRouter, Depends, Response, status
 
-from fastapi import APIRouter, Depends, Header, Response, status
+from payment_service.controllers.dependencies import (
+    ContainerDep,
+    IdempotencyKey,
+    inject_faults,
+    internal_caller,
+)
+from payment_service.views.payment_views import (
+    ErrorView,
+    InsufficientBalanceView,
+    LedgerEntryView,
+    ReceiptView,
+    WalletOperationRequest,
+)
 
-from payment_service.controllers.dependencies import ProcessorDep, inject_faults
-from payment_service.views.payment_views import CreatePaymentRequest, ErrorView, PaymentView
-
-router = APIRouter(prefix="/v1/payments", tags=["payments"], dependencies=[Depends(inject_faults)])
+router = APIRouter(
+    prefix="/v1", tags=["internal"], dependencies=[Depends(internal_caller), Depends(inject_faults)]
+)
 
 
 @router.post(
-    "",
-    response_model=PaymentView,
+    "/payments",
+    response_model=ReceiptView,
     status_code=status.HTTP_201_CREATED,
-    responses={402: {"model": ErrorView}, 409: {"model": ErrorView}, 503: {"model": ErrorView}},
+    responses={402: {"model": InsufficientBalanceView}, 409: {"model": ErrorView}, 503: {"model": ErrorView}},
 )
-def create_payment(
-    body: CreatePaymentRequest,
-    response: Response,
-    processor: ProcessorDep,
-    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=100)],
-) -> PaymentView:
-    payment, replayed = processor.charge(idempotency_key, body.to_domain())
-    if replayed:
+def pay_from_wallet(
+    body: WalletOperationRequest, response: Response, key: IdempotencyKey, c: ContainerDep
+) -> ReceiptView:
+    receipt = c.wallet.pay(body.user_id, body.amount_kurus, body.reference, key)
+    if receipt.replayed:
         response.headers["Idempotent-Replayed"] = "true"
-    return PaymentView.of(payment)
+    return ReceiptView.of_receipt(receipt)
 
 
-@router.get("/{payment_id}", response_model=PaymentView, responses={404: {"model": ErrorView}})
-def get_payment(payment_id: str, processor: ProcessorDep) -> PaymentView:
-    return PaymentView.of(processor.get(payment_id))
+@router.post(
+    "/refunds",
+    response_model=ReceiptView,
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {"model": ErrorView}, 503: {"model": ErrorView}},
+)
+def refund_to_wallet(
+    body: WalletOperationRequest, response: Response, key: IdempotencyKey, c: ContainerDep
+) -> ReceiptView:
+    receipt = c.wallet.refund(body.user_id, body.amount_kurus, body.reference, key)
+    if receipt.replayed:
+        response.headers["Idempotent-Replayed"] = "true"
+    return ReceiptView.of_receipt(receipt)
+
+
+@router.get("/payments/{entry_id}", response_model=LedgerEntryView, responses={404: {"model": ErrorView}})
+def get_payment(entry_id: str, c: ContainerDep) -> LedgerEntryView:
+    return LedgerEntryView.of(c.wallet.entry(entry_id))

@@ -50,8 +50,9 @@ def top_level(module: str) -> str:
         ("pitch_booking/domain", ("pitch_booking.application", "pitch_booking.infrastructure", "pitch_booking.api", "pitch_booking.bootstrap")),
         ("pitch_booking/application", ("pitch_booking.infrastructure", "pitch_booking.api", "pitch_booking.bootstrap")),
         ("pitch_booking/api/controllers", ("pitch_booking.infrastructure", "pitch_booking.domain")),
-        ("payment_service/domain", ("payment_service.application", "payment_service.infrastructure", "payment_service.controllers")),
-        ("payment_service/application", ("payment_service.infrastructure", "payment_service.controllers")),
+        ("payment_service/domain", ("payment_service.application", "payment_service.infrastructure", "payment_service.controllers", "payment_service.bootstrap")),
+        ("payment_service/application", ("payment_service.infrastructure", "payment_service.controllers", "payment_service.bootstrap")),
+        ("payment_service/controllers", ("payment_service.infrastructure", "payment_service.domain")),
     ],
 )
 def test_dependencies_point_inwards(package, forbidden):
@@ -110,4 +111,11 @@ def test_frontend_views_do_not_call_fetch_or_models_with_side_effects():
         for path in (FRONTEND_SRC / "views").rglob("*.tsx")
         if re.search(r"\bfetch\(|from \"\.\./\.\./models/(auth|http)", path.read_text(encoding="utf-8"))
     ]
+    assert offending == []
+
+
+def test_payment_service_never_stores_or_logs_full_card_numbers():
+    forbidden = re.compile(r"card_number|\blogging\b|\bprint\(")
+    adapters = list((SRC / "payment_service" / "infrastructure").rglob("*.py"))
+    offending = [str(p.relative_to(SRC)) for p in adapters if forbidden.search(p.read_text(encoding="utf-8"))]
     assert offending == []

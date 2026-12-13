@@ -10,7 +10,7 @@ from pitch_booking.bootstrap import build_container
 
 ROOT = Path(__file__).resolve().parent.parent
 BLUEPRINT = (ROOT / "render.yaml").read_text(encoding="utf-8")
-SECRETS = ("DATABASE_URL", "PAYMENT_DATABASE_URL", "SUPABASE_URL", "SUPABASE_JWT_SECRET", "ALLOWED_ORIGINS", "PAYMENT_SERVICE_URL")
+SECRETS = ("DATABASE_URL", "PAYMENT_DATABASE_URL", "SUPABASE_URL", "SUPABASE_JWT_SECRET", "ALLOWED_ORIGINS", "PAYMENT_SERVICE_URL", "INTERNAL_SERVICE_TOKEN")
 
 
 def services() -> dict[str, str]:
@@ -52,3 +52,9 @@ def test_env_examples_hold_no_values_for_secrets():
 
 def test_booking_api_health_endpoint():
     assert TestClient(create_app(build_container(seed=True))).get("/health").json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("secret", ["SUPABASE_URL", "ALLOWED_ORIGINS", "INTERNAL_SERVICE_TOKEN"])
+def test_both_services_get_auth_cors_and_service_token(secret):
+    for block in services().values():
+        assert re.search(rf"key: {secret}\n\s+sync: false", block)
