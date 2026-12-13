@@ -11,6 +11,7 @@ from pitch_booking.api.controllers import (
 from pitch_booking.bootstrap import Container, build_container
 from pitch_booking.domain.errors import (
     DomainError,
+    InsufficientBalanceError,
     InvalidStateTransitionError,
     NotFoundError,
     PaymentDeclinedError,
@@ -24,6 +25,7 @@ STATUS_BY_ERROR: dict[type[DomainError], int] = {
     SlotUnavailableError: status.HTTP_409_CONFLICT,
     InvalidStateTransitionError: status.HTTP_409_CONFLICT,
     PaymentDeclinedError: status.HTTP_402_PAYMENT_REQUIRED,
+    InsufficientBalanceError: status.HTTP_402_PAYMENT_REQUIRED,
     PaymentUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
     PermissionDeniedError: status.HTTP_403_FORBIDDEN,
 }
@@ -46,7 +48,10 @@ def create_app(container: Container | None = None) -> FastAPI:
     @app.exception_handler(DomainError)
     def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
         code = STATUS_BY_ERROR.get(type(exc), status.HTTP_400_BAD_REQUEST)
-        return JSONResponse(status_code=code, content={"detail": str(exc)})
+        content: dict[str, object] = {"detail": str(exc)}
+        if isinstance(exc, InsufficientBalanceError):
+            content |= {"code": exc.code, "balance": str(exc.balance), "required": str(exc.required)}
+        return JSONResponse(status_code=code, content=content)
 
     return app
 

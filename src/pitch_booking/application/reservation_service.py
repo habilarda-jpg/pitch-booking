@@ -21,6 +21,10 @@ from pitch_booking.domain.reservation import Reservation
 from pitch_booking.domain.user import UserId
 
 
+def payment_reference_for(reservation: Reservation) -> str:
+    return f"reservation-{reservation.id}"
+
+
 class ReservationService:
     def __init__(
         self,
@@ -68,11 +72,11 @@ class ReservationService:
     def list_for_customer(self, customer_id: UserId) -> list[Reservation]:
         return self._expiry.refresh(self._reservations.list_for_customer(customer_id))
 
-    def pay(self, reservation_id: int, customer_id: UserId, card_number: str) -> Reservation:
+    def pay(self, reservation_id: int, customer_id: UserId) -> Reservation:
         reservation = self._load(reservation_id, customer_id)
         reservation.ensure_can_confirm()
-        transaction_id = self._payment_gateway.charge(
-            reservation.price, card_number, f"reservation-{reservation.id}"
+        transaction_id = self._payment_gateway.pay(
+            customer_id, reservation.price, payment_reference_for(reservation)
         )
         reservation.confirm(transaction_id)
         self._reservations.save(reservation)
@@ -81,6 +85,11 @@ class ReservationService:
 
     def cancel(self, reservation_id: int, customer_id: UserId) -> Reservation:
         reservation = self._load(reservation_id, customer_id)
+        reservation.ensure_can_cancel()
+        if reservation.is_paid:
+            self._payment_gateway.refund(
+                customer_id, reservation.price, payment_reference_for(reservation)
+            )
         reservation.cancel()
         self._reservations.save(reservation)
         self._publisher.publish(ReservationCancelled(reservation))

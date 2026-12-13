@@ -9,8 +9,13 @@ from fakes import FakePaymentGateway
 from pitch_booking.api.app import create_app
 from pitch_booking.application.ports import PaymentGateway
 from pitch_booking.bootstrap import build_container, resilient_payment_gateway
-from pitch_booking.domain.errors import PaymentDeclinedError, PaymentUnavailableError
+from pitch_booking.domain.errors import (
+    InsufficientBalanceError,
+    PaymentDeclinedError,
+    PaymentUnavailableError,
+)
 from pitch_booking.domain.reservation import ReservationStatus
+from pitch_booking.domain.user import UserId
 from pitch_booking.infrastructure.circuit_breaker_payment_gateway import (
     BreakerState,
     CircuitBreakerPaymentGateway,
@@ -18,8 +23,7 @@ from pitch_booking.infrastructure.circuit_breaker_payment_gateway import (
 from pitch_booking.infrastructure.http_payment_gateway import HttpPaymentGateway
 from pitch_booking.infrastructure.retrying_payment_gateway import RetryingPaymentGateway
 
-CARD = "4242424242424242"
-APPROVED = {"payment_id": "PAY-1", "status": "APPROVED", "amount_kurus": 100, "reference": "r"}
+APPROVED = {"entry_id": "PAY-1", "type": "PAYMENT", "amount_kurus": 100, "reference": "r"}
 UNAVAILABLE = PaymentUnavailableError("down")
 DECLINED = PaymentDeclinedError("declined")
 
@@ -44,7 +48,10 @@ class ScriptedGateway(PaymentGateway):
         self._time = fake_time
         self._duration = duration
 
-    def charge(self, amount, card_number, reference):
+    def refund(self, user_id, amount, reference):
+        return self.pay(user_id, amount, reference)
+
+    def pay(self, user_id, amount, reference):
         self.calls += 1
         if self._time:
             self._time.now += self._duration
@@ -60,7 +67,11 @@ def fake_time() -> FakeTime:
 
 
 def charge(gateway: PaymentGateway) -> str:
-    return gateway.charge(Decimal("1"), CARD, "reservation-1")
+    return gateway.pay(UserId("user-1"), Decimal("1"), "reservation-1")
+
+
+def refund(gateway: PaymentGateway) -> str:
+    return gateway.refund(UserId("user-1"), Decimal("1"), "reservation-1")
 
 
 def retrying(inner, fake_time, **kwargs) -> RetryingPaymentGateway:
@@ -258,7 +269,7 @@ def test_payment_outage_returns_503_and_keeps_reservation_pending(fake_time):
         headers=bearer("a@b.com"),
     )
     assert created.status_code == 201
-    paid = client.post(f"/reservations/{created.json()['id']}/pay", json={"card_number": CARD}, headers=bearer("a@b.com"))
+    paid = client.post(f"/reservations/{created.json()['id']}/pay", headers=bearer("a@b.com"))
     assert paid.status_code == 503
     assert paid.json()["detail"] == "Payment service is temporarily unavailable, please try again"
     assert client.get(f"/reservations/{created.json()['id']}", headers=bearer("a@b.com")).json()["status"] == "PENDING"
@@ -269,10 +280,10 @@ class FlakyGateway(FakePaymentGateway):
         super().__init__()
         self.outage = True
 
-    def charge(self, amount, card_number, reference):
+    def pay(self, user_id, amount, reference):
         if self.outage:
             raise PaymentUnavailableError("down")
-        return super().charge(amount, card_number, reference)
+        return super().pay(user_id, amount, reference)
 
 
 def test_user_can_retry_after_outage(clock):
@@ -281,9 +292,48 @@ def test_user_can_retry_after_outage(clock):
     pitch = container.pitch_service.register_pitch("Arena", owner_id=OWNER.user_id, hourly_price=Decimal("1000"))
     r = container.reservation_service.create_reservation(pitch.id, ALI, at(MONDAY, 20))
     with pytest.raises(PaymentUnavailableError):
-        container.reservation_service.pay(r.id, ALI.user_id, CARD)
+        container.reservation_service.pay(r.id, ALI.user_id)
     assert r.status is ReservationStatus.PENDING
     gateway.outage = False
-    container.reservation_service.pay(r.id, ALI.user_id, CARD)
+    container.reservation_service.pay(r.id, ALI.user_id)
     assert r.status is ReservationStatus.CONFIRMED
     assert len(gateway.charges) == 1
+
+
+def test_insufficient_balance_maps_to_a_domain_error_and_is_never_retried(fake_time):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(402, json={"detail": "x", "code": "INSUFFICIENT_BALANCE", "balance_kurus": 100000, "required_kurus": 156000})
+
+    gateway = breaker(retrying(http_gateway(handler), fake_time), fake_time)
+    with pytest.raises(InsufficientBalanceError) as raised:
+        charge(gateway)
+    assert (raised.value.balance, raised.value.required) == (Decimal("1000.00"), Decimal("1560.00"))
+    assert len(seen) == 1
+    assert gateway.state is BreakerState.CLOSED
+
+
+def test_refund_goes_through_the_same_retry_and_breaker(fake_time):
+    keys = []
+
+    def handler(request):
+        keys.append((request.url.path, request.headers["Idempotency-Key"]))
+        if len(keys) < 2:
+            raise httpx.ConnectError("refused")
+        return httpx.Response(201, json=APPROVED)
+
+    assert refund(breaker(retrying(http_gateway(handler), fake_time), fake_time)) == "PAY-1"
+    assert keys == [("/v1/refunds", "refund-reservation-1")] * 2
+
+
+def test_open_breaker_also_blocks_refunds(fake_time):
+    inner = ScriptedGateway(UNAVAILABLE)
+    gateway = breaker(inner, fake_time)
+    for _ in range(3):
+        with pytest.raises(PaymentUnavailableError):
+            charge(gateway)
+    with pytest.raises(PaymentUnavailableError):
+        refund(gateway)
+    assert inner.calls == 3

@@ -6,6 +6,7 @@ from threading import Lock
 
 from pitch_booking.application.ports import PaymentGateway
 from pitch_booking.domain.errors import PaymentUnavailableError
+from pitch_booking.domain.user import UserId
 from pitch_booking.infrastructure.http_payment_gateway import UNAVAILABLE_MESSAGE
 
 
@@ -32,10 +33,16 @@ class CircuitBreakerPaymentGateway(PaymentGateway):
         self._failures = 0
         self._opened_at = 0.0
 
-    def charge(self, amount: Decimal, card_number: str, reference: str) -> str:
+    def pay(self, user_id: UserId, amount: Decimal, reference: str) -> str:
+        return self._guarded(lambda: self._inner.pay(user_id, amount, reference))
+
+    def refund(self, user_id: UserId, amount: Decimal, reference: str) -> str:
+        return self._guarded(lambda: self._inner.refund(user_id, amount, reference))
+
+    def _guarded(self, call: Callable[[], str]) -> str:
         self._before_call()
         try:
-            result = self._inner.charge(amount, card_number, reference)
+            result = call()
         except PaymentUnavailableError:
             self._on_failure()
             raise

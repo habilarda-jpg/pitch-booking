@@ -51,7 +51,10 @@ class UnitOfWork(ABC):
 
 class PaymentGateway(ABC):
     @abstractmethod
-    def charge(self, amount: Decimal, card_number: str, reference: str) -> str: ...
+    def pay(self, user_id: UserId, amount: Decimal, reference: str) -> str: ...
+
+    @abstractmethod
+    def refund(self, user_id: UserId, amount: Decimal, reference: str) -> str: ...
 
 
 class Clock(ABC):

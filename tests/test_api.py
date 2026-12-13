@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from fakes import FakePaymentGateway
 from fastapi.testclient import TestClient
@@ -5,6 +7,7 @@ from fastapi.testclient import TestClient
 from conftest import bearer
 from pitch_booking.api.app import create_app
 from pitch_booking.bootstrap import Settings, build_container
+from pitch_booking.infrastructure.dev_token_verifier import dev_user_id
 
 ALI = bearer("ali@example.com")
 VELI = bearer("veli@example.com")
@@ -38,7 +41,7 @@ def test_full_booking_flow(client):
     assert float(reservation["price"]) == 1560.0
 
     paid = client.post(
-        f"/reservations/{reservation['id']}/pay", json={"card_number": "4242424242424242"}, headers=ALI
+        f"/reservations/{reservation['id']}/pay", headers=ALI
     )
     assert paid.json()["status"] == "CONFIRMED"
 
@@ -53,10 +56,7 @@ def test_domain_errors_map_to_http_status_codes(client):
     first = book(client).json()
     assert book(client).status_code == 409
     assert client.get("/reservations/999", headers=ALI).status_code == 404
-    declined = client.post(
-        f"/reservations/{first['id']}/pay", json={"card_number": "4000000000000002"}, headers=ALI
-    )
-    assert declined.status_code == 402
+    assert client.post(f"/reservations/{first['id']}/pay", headers=ALI).status_code == 200
     assert client.patch("/pitches/1/price", json={"hourly_price": "10"}, headers=ALI).status_code == 403
     assert book(client, start="2026-11-02T05:00:00").status_code == 400
 
@@ -68,7 +68,7 @@ def test_domain_errors_map_to_http_status_codes(client):
         ("patch", "/pitches/1/price", {"hourly_price": "10"}),
         ("post", "/reservations", BODY),
         ("get", "/reservations/1", None),
-        ("post", "/reservations/1/pay", {"card_number": "4242424242424242"}),
+        ("post", "/reservations/1/pay", None),
         ("post", "/reservations/1/cancel", None),
         ("get", "/me/reservations", None),
         ("get", "/me/pitches", None),
@@ -90,6 +90,35 @@ def test_public_endpoints_need_no_token(client):
     assert client.get("/health").json() == {"status": "ok"}
 
 
+def test_insufficient_balance_is_402_and_the_reservation_stays_pending():
+    gateway = FakePaymentGateway(starting_balance=Decimal("1000"))
+    client = TestClient(create_app(build_container(seed=True, payment_gateway=gateway)))
+    reservation = book(client).json()
+    response = client.post(f"/reservations/{reservation['id']}/pay", headers=ALI)
+    assert response.status_code == 402
+    assert response.json() == {
+        "detail": "Insufficient balance: your wallet holds 1000 TL but this booking costs 1560.00 TL",
+        "code": "INSUFFICIENT_BALANCE",
+        "balance": "1000",
+        "required": "1560.00",
+    }
+    assert client.get(f"/reservations/{reservation['id']}", headers=ALI).json()["status"] == "PENDING"
+    gateway.set_balance(dev_user_id("ali@example.com"), Decimal("2000"))
+    paid = client.post(f"/reservations/{reservation['id']}/pay", headers=ALI)
+    assert paid.json()["status"] == "CONFIRMED"
+
+
+def test_cancelling_a_paid_reservation_refunds_the_wallet():
+    gateway = FakePaymentGateway(starting_balance=Decimal("2000"))
+    client = TestClient(create_app(build_container(seed=True, payment_gateway=gateway)))
+    reservation = book(client).json()
+    client.post(f"/reservations/{reservation['id']}/pay", headers=ALI)
+    cancelled = client.post(f"/reservations/{reservation['id']}/cancel", headers=ALI)
+    assert cancelled.json()["status"] == "CANCELLED"
+    assert [(r.amount, r.reference) for r in gateway.refunds] == [(Decimal("1560.00"), f"reservation-{reservation['id']}")]
+    assert list(gateway.balances.values()) == [Decimal("2000.00")]
+
+
 def test_customer_comes_from_the_token_not_the_body(client):
     created = book(client, customer_email="someone.else@example.com").json()
     assert created["customer_email"] == "ali@example.com"
@@ -99,7 +128,7 @@ def test_reservations_of_another_user_are_not_found(client):
     reservation = book(client).json()
     url = f"/reservations/{reservation['id']}"
     assert client.get(url, headers=VELI).status_code == 404
-    assert client.post(f"{url}/pay", json={"card_number": "4242424242424242"}, headers=VELI).status_code == 404
+    assert client.post(f"{url}/pay", headers=VELI).status_code == 404
     assert client.post(f"{url}/cancel", headers=VELI).status_code == 404
     assert client.get(url, headers=ALI).json()["status"] == "PENDING"
 

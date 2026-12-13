@@ -79,10 +79,10 @@ def test_reservation_lifecycle_is_persisted(pg_container, pg_pitch, clock):
     assert loaded.created_at == NOW
     assert loaded.expires_at == NOW + PENDING_HOLD
     assert loaded.price == Decimal("2600.00")
-    service.pay(created.id, ALI.user_id, "4242424242424242")
+    service.pay(created.id, ALI.user_id)
     confirmed = service.get_reservation(created.id, ALI.user_id)
     assert confirmed.status is ReservationStatus.CONFIRMED
-    assert confirmed.payment_reference == "PAY-1000"
+    assert confirmed.payment_reference == "TXN-1000"
     assert [r.id for r in service.list_for_customer(ALI.user_id)] == [created.id]
     with pytest.raises(NotFoundError):
         service.get_reservation(created.id, VELI.user_id)
@@ -157,7 +157,7 @@ def test_api_flow_against_postgres(clock):
     assert client.get("/me/reservations", headers=bearer("a@b.com")).json()[0]["id"] == created.json()["id"]
     assert client.patch(f"/pitches/{pitch['id']}/price", json={"hourly_price": "1"}, headers=bearer("a@b.com")).status_code == 403
     clock.advance(timedelta(minutes=15))
-    paid = client.post(f"/reservations/{created.json()['id']}/pay", json={"card_number": "4242424242424242"}, headers=bearer("a@b.com"))
+    paid = client.post(f"/reservations/{created.json()['id']}/pay", headers=bearer("a@b.com"))
     assert paid.status_code == 409
     container.storage.pitches._db.close()
 

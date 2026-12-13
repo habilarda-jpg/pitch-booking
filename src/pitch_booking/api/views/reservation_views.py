@@ -12,8 +12,11 @@ class ReservationCreateRequest(BaseModel):
     hours: int = 1
 
 
-class PaymentRequest(BaseModel):
-    card_number: str
+class InsufficientBalanceView(BaseModel):
+    detail: str
+    code: str
+    balance: Decimal
+    required: Decimal
 
 
 class ReservationView(BaseModel):

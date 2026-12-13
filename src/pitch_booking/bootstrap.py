@@ -24,6 +24,7 @@ from pitch_booking.infrastructure.clock import SystemClock
 from pitch_booking.infrastructure.dev_token_verifier import DevTokenVerifier, dev_user_id
 from pitch_booking.infrastructure.http_payment_gateway import (
     DEFAULT_PAYMENT_SERVICE_URL,
+    DEV_INTERNAL_SERVICE_TOKEN,
     HttpPaymentGateway,
 )
 from pitch_booking.infrastructure.in_memory_repositories import (
@@ -61,6 +62,7 @@ class Settings:
     supabase_jwt_secret: str | None = None
     allowed_origins: tuple[str, ...] = DEFAULT_ALLOWED_ORIGINS
     payment_service_url: str = DEFAULT_PAYMENT_SERVICE_URL
+    internal_service_token: str = DEV_INTERNAL_SERVICE_TOKEN
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] = os.environ) -> "Settings":
@@ -79,6 +81,7 @@ class Settings:
             supabase_jwt_secret=value("SUPABASE_JWT_SECRET"),
             allowed_origins=origins or DEFAULT_ALLOWED_ORIGINS,
             payment_service_url=value("PAYMENT_SERVICE_URL") or DEFAULT_PAYMENT_SERVICE_URL,
+            internal_service_token=value("INTERNAL_SERVICE_TOKEN") or DEV_INTERNAL_SERVICE_TOKEN,
         )
 
     @property
@@ -96,20 +99,26 @@ class Settings:
             return
         missing = [
             name
-            for name, setting in (("DATABASE_URL", self.database_url), ("SUPABASE_URL", self.supabase_url))
+            for name, setting in (
+                ("DATABASE_URL", self.database_url),
+                ("SUPABASE_URL", self.supabase_url),
+                ("INTERNAL_SERVICE_TOKEN", self.internal_service_token != DEV_INTERNAL_SERVICE_TOKEN),
+            )
             if not setting
         ]
         if missing:
             raise ConfigurationError(
-                f"APP_ENV=production requires {', '.join(missing)}: in-memory storage and "
-                "dev login are for local development only"
+                f"APP_ENV=production requires {', '.join(missing)}: in-memory storage, dev "
+                "login and the default service token are for local development only"
             )
 
 
-def resilient_payment_gateway(base_url: str) -> PaymentGateway:
+def resilient_payment_gateway(
+    base_url: str, internal_token: str = DEV_INTERNAL_SERVICE_TOKEN
+) -> PaymentGateway:
     return CircuitBreakerPaymentGateway(
         RetryingPaymentGateway(
-            HttpPaymentGateway.for_url(base_url),
+            HttpPaymentGateway.for_url(base_url, internal_token),
             budget_seconds=3.0,
             attempt_timeout_seconds=HttpPaymentGateway.ATTEMPT_TIMEOUT_SECONDS,
         )
@@ -172,7 +181,9 @@ def build_container(
     settings = settings or Settings.from_env()
     settings.validate()
     clock = clock or SystemClock()
-    payment_gateway = payment_gateway or resilient_payment_gateway(settings.payment_service_url)
+    payment_gateway = payment_gateway or resilient_payment_gateway(
+        settings.payment_service_url, settings.internal_service_token
+    )
     token_verifier = token_verifier or token_verifier_for(settings)
     storage = storage or storage_for(settings)
     pitches, reservations = storage.pitches, storage.reservations

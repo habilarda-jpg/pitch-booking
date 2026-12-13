@@ -122,8 +122,15 @@ class Reservation:
     def overlaps(self, start: datetime, end: datetime) -> bool:
         return self.is_active and start < self.end and self.start < end
 
+    @property
+    def is_paid(self) -> bool:
+        return self.status is ReservationStatus.CONFIRMED
+
     def ensure_can_confirm(self) -> None:
         self._state.ensure_can_confirm()
+
+    def ensure_can_cancel(self) -> None:
+        self._state.ensure_can_cancel()
 
     def confirm(self, payment_reference: str) -> None:
         self._state = self._state.confirm()

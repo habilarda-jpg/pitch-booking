@@ -2,7 +2,7 @@ from fastapi import APIRouter, status
 
 from pitch_booking.api.controllers.dependencies import ContainerDep, CurrentUser
 from pitch_booking.api.views.reservation_views import (
-    PaymentRequest,
+    InsufficientBalanceView,
     ReservationCreateRequest,
     ReservationView,
 )
@@ -25,13 +25,13 @@ def get_reservation(reservation_id: int, user: CurrentUser, c: ContainerDep) -> 
     return ReservationView.of(c.reservation_service.get_reservation(reservation_id, user.user_id))
 
 
-@router.post("/{reservation_id}/pay", response_model=ReservationView)
-def pay_reservation(
-    reservation_id: int, body: PaymentRequest, user: CurrentUser, c: ContainerDep
-) -> ReservationView:
-    return ReservationView.of(
-        c.reservation_service.pay(reservation_id, user.user_id, body.card_number)
-    )
+@router.post(
+    "/{reservation_id}/pay",
+    response_model=ReservationView,
+    responses={402: {"model": InsufficientBalanceView}},
+)
+def pay_reservation(reservation_id: int, user: CurrentUser, c: ContainerDep) -> ReservationView:
+    return ReservationView.of(c.reservation_service.pay(reservation_id, user.user_id))
 
 
 @router.post("/{reservation_id}/cancel", response_model=ReservationView)

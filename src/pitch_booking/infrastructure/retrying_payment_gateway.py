@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from pitch_booking.application.ports import PaymentGateway
 from pitch_booking.domain.errors import PaymentUnavailableError
+from pitch_booking.domain.user import UserId
 
 
 class RetryingPaymentGateway(PaymentGateway):
@@ -25,11 +26,17 @@ class RetryingPaymentGateway(PaymentGateway):
         self._sleep = sleep
         self._monotonic = monotonic
 
-    def charge(self, amount: Decimal, card_number: str, reference: str) -> str:
+    def pay(self, user_id: UserId, amount: Decimal, reference: str) -> str:
+        return self._with_retry(lambda: self._inner.pay(user_id, amount, reference))
+
+    def refund(self, user_id: UserId, amount: Decimal, reference: str) -> str:
+        return self._with_retry(lambda: self._inner.refund(user_id, amount, reference))
+
+    def _with_retry(self, call: Callable[[], str]) -> str:
         started = self._monotonic()
         for attempt in range(1, self._max_attempts + 1):
             try:
-                return self._inner.charge(amount, card_number, reference)
+                return call()
             except PaymentUnavailableError:
                 backoff = self._base_backoff * 2 ** (attempt - 1)
                 if attempt == self._max_attempts or not self._fits_budget(started, backoff):

@@ -11,7 +11,6 @@ from pitch_booking.domain.errors import InvalidStateTransitionError, SlotUnavail
 from pitch_booking.domain.reservation import PENDING_HOLD, ReservationStatus
 from pitch_booking.infrastructure.clock import FixedClock
 
-GOOD_CARD = "4242424242424242"
 
 
 @pytest.fixture
@@ -52,7 +51,7 @@ def test_expired_hold_frees_the_slot(container, clock, pitch, hold):
 def test_expired_hold_cannot_be_paid_and_bank_is_not_charged(container, clock, gateway, hold):
     clock.advance(PENDING_HOLD + timedelta(minutes=1))
     with pytest.raises(InvalidStateTransitionError, match="hold has expired"):
-        container.reservation_service.pay(hold.id, ALI.user_id, GOOD_CARD)
+        container.reservation_service.pay(hold.id, ALI.user_id)
     assert gateway.charges == []
 
 
@@ -63,7 +62,7 @@ def test_expired_hold_cannot_be_cancelled(container, clock, hold):
 
 
 def test_confirmed_reservation_never_expires(container, clock, hold):
-    container.reservation_service.pay(hold.id, ALI.user_id, GOOD_CARD)
+    container.reservation_service.pay(hold.id, ALI.user_id)
     clock.advance(timedelta(days=30))
     assert status_of(container, hold) is ReservationStatus.CONFIRMED
 
@@ -81,7 +80,7 @@ def test_api_returns_deadline_and_409_for_expired_hold(clock):
     assert created["expires_at"] == "2026-11-01T12:15:00"
     clock.advance(PENDING_HOLD)
     assert client.get(f"/reservations/{created['id']}", headers=bearer("a@b.com")).json()["status"] == "EXPIRED"
-    paid = client.post(f"/reservations/{created['id']}/pay", json={"card_number": GOOD_CARD}, headers=bearer("a@b.com"))
+    paid = client.post(f"/reservations/{created['id']}/pay", headers=bearer("a@b.com"))
     assert paid.status_code == 409
     assert paid.json()["detail"] == "This reservation hold has expired"
 

@@ -115,6 +115,7 @@ def test_settings_read_the_environment():
             "SUPABASE_JWT_SECRET": SECRET,
             "ALLOWED_ORIGINS": "https://a.vercel.app/, https://b.example ,",
             "PAYMENT_SERVICE_URL": "https://pay.onrender.com",
+            "INTERNAL_SERVICE_TOKEN": "s3cret",
         }
     )
     assert settings.is_production
@@ -135,6 +136,7 @@ def test_dev_auth_is_used_without_supabase_and_supabase_auth_with_it():
         {"APP_ENV": "production"},
         {"APP_ENV": "production", "DATABASE_URL": "postgresql://db"},
         {"APP_ENV": "production", "SUPABASE_URL": SUPABASE_URL},
+        {"APP_ENV": "production", "DATABASE_URL": "postgresql://db", "SUPABASE_URL": SUPABASE_URL},
     ],
 )
 def test_production_refuses_in_memory_storage_or_dev_login(environ):
