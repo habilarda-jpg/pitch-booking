@@ -45,6 +45,7 @@ class ReservationFactory:
         customer_email: str,
         start: datetime,
         hours: int,
+        created_at: datetime,
     ) -> Reservation:
         if "@" not in customer_email:
             raise InvalidReservationError("A valid customer e-mail is required")
@@ -61,4 +62,5 @@ class ReservationFactory:
             start=start,
             hours=hours,
             price=self._calculator.total(pitch, start, hours),
+            created_at=created_at,
         )

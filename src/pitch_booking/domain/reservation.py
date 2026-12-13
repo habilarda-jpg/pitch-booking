@@ -12,6 +12,10 @@ class ReservationStatus(StrEnum):
     PENDING = "PENDING"
     CONFIRMED = "CONFIRMED"
     CANCELLED = "CANCELLED"
+    EXPIRED = "EXPIRED"
+
+
+PENDING_HOLD = timedelta(minutes=15)
 
 
 class ReservationState:
@@ -32,6 +36,9 @@ class ReservationState:
         self.ensure_can_cancel()
         return CancelledState()
 
+    def expire(self) -> ReservationState:
+        return self
+
 
 class PendingState(ReservationState):
     status = ReservationStatus.PENDING
@@ -41,6 +48,9 @@ class PendingState(ReservationState):
 
     def ensure_can_cancel(self) -> None:
         pass
+
+    def expire(self) -> ReservationState:
+        return ExpiredState()
 
 
 class ConfirmedState(ReservationState):
@@ -55,6 +65,17 @@ class CancelledState(ReservationState):
     blocks_slot = False
 
 
+class ExpiredState(ReservationState):
+    status = ReservationStatus.EXPIRED
+    blocks_slot = False
+
+    def ensure_can_confirm(self) -> None:
+        raise InvalidStateTransitionError("This reservation hold has expired")
+
+    def ensure_can_cancel(self) -> None:
+        raise InvalidStateTransitionError("This reservation hold has expired")
+
+
 @dataclass
 class Reservation:
     id: int
@@ -63,6 +84,7 @@ class Reservation:
     start: datetime
     hours: int
     price: Decimal
+    created_at: datetime
     payment_reference: str | None = None
     _state: ReservationState = field(default_factory=PendingState, repr=False)
 
@@ -73,6 +95,10 @@ class Reservation:
     @property
     def end(self) -> datetime:
         return self.start + timedelta(hours=self.hours)
+
+    @property
+    def expires_at(self) -> datetime:
+        return self.created_at + PENDING_HOLD
 
     @property
     def is_active(self) -> bool:
@@ -90,3 +116,10 @@ class Reservation:
 
     def cancel(self) -> None:
         self._state = self._state.cancel()
+
+    def expire_if_due(self, now: datetime) -> bool:
+        if now < self.expires_at:
+            return False
+        previous = self._state
+        self._state = self._state.expire()
+        return self._state is not previous

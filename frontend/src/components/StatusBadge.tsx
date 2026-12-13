@@ -4,6 +4,7 @@ const LABELS: Record<ReservationStatus, string> = {
   PENDING: "Pending",
   CONFIRMED: "Confirmed",
   CANCELLED: "Cancelled",
+  EXPIRED: "Expired",
 };
 
 export function StatusBadge({ status }: { status: ReservationStatus }) {

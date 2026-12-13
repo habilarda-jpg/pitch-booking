@@ -157,7 +157,7 @@ export function PitchDetailPage({ pitchId, onReservationCreated }: PitchDetailPa
         <Alert kind="success" title="Reservation created!" onDismiss={() => setCreated(null)}>
           <p>
             Reservation #{created.id} on {formatDate(created.start)}, {formatTime(created.start)}–
-            {formatTime(created.end)} is <strong>pending</strong> until you pay.{" "}
+            {formatTime(created.end)} is <strong>held until {formatTime(created.expires_at)}</strong>. Pay within 15 minutes or the hold expires.{" "}
             <a href={links.reservations}>Go to My reservations to pay</a>
           </p>
         </Alert>

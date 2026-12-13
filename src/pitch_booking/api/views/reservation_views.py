@@ -27,6 +27,8 @@ class ReservationView(BaseModel):
     price: Decimal
     status: str
     payment_reference: str | None
+    created_at: datetime
+    expires_at: datetime
 
     @classmethod
     def of(cls, r: Reservation) -> "ReservationView":
@@ -40,4 +42,6 @@ class ReservationView(BaseModel):
             price=r.price,
             status=r.status.value,
             payment_reference=r.payment_reference,
+            created_at=r.created_at,
+            expires_at=r.expires_at,
         )

@@ -14,8 +14,8 @@ interface MyReservationsPageProps {
 }
 
 function byRelevance(a: Reservation, b: Reservation): number {
-  const aCancelled = a.status === "CANCELLED" ? 1 : 0;
-  const bCancelled = b.status === "CANCELLED" ? 1 : 0;
+  const aCancelled = a.status === "CANCELLED" || a.status === "EXPIRED" ? 1 : 0;
+  const bCancelled = b.status === "CANCELLED" || b.status === "EXPIRED" ? 1 : 0;
   return aCancelled - bCancelled || a.start.localeCompare(b.start);
 }
 

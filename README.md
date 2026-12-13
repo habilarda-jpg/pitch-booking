@@ -184,9 +184,14 @@ docs/
 - **Strategy:** `NormalPricing`, `PeakHourPricing` and `WeekendPricing` implement
   `PricingStrategy`. `PriceCalculator` picks the first strategy that applies to each hour,
   in priority order (weekend > peak > normal).
-- **State:** `PendingState`, `ConfirmedState` and `CancelledState` decide which transitions
-  are allowed. An invalid transition raises `InvalidStateTransitionError` (HTTP 409). A
-  cancelled reservation no longer blocks its slot.
+- **State:** `PendingState`, `ConfirmedState`, `CancelledState` and `ExpiredState` decide
+  which transitions are allowed. An invalid transition raises `InvalidStateTransitionError`
+  (HTTP 409). Cancelled and expired reservations no longer block their slot.
+- **Pending hold expiry:** an unpaid `PENDING` reservation holds its slots for 15 minutes
+  (`PENDING_HOLD` in `domain/reservation.py`). Expiry is evaluated lazily whenever a
+  reservation is read or checked for overlap (`application/hold_expiry.py`), using the
+  `Clock` port (`SystemClock` in production, `FixedClock` in tests). Paying an expired hold
+  returns 409 "This reservation hold has expired".
 - **Observer:** `ReservationService` publishes `ReservationCreated`, `ReservationConfirmed`
   and `ReservationCancelled` events. `EmailNotifier` and `AuditLog` subscribe to them in
   `bootstrap.py`.

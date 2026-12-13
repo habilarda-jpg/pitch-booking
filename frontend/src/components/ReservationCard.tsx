@@ -25,7 +25,7 @@ export function ReservationCard({ reservation, pitchName, onChange }: Reservatio
 
   const id = reservation.id;
   const canPay = reservation.status === "PENDING";
-  const canCancel = reservation.status !== "CANCELLED";
+  const canCancel = reservation.status === "PENDING" || reservation.status === "CONFIRMED";
 
   const pay = async (event: FormEvent) => {
     event.preventDefault();
@@ -89,6 +89,12 @@ export function ReservationCard({ reservation, pitchName, onChange }: Reservatio
           <dt>Price</dt>
           <dd>{formatPrice(reservation.price)}</dd>
         </div>
+        {reservation.status === "PENDING" && (
+          <div>
+            <dt>Pay before</dt>
+            <dd>{formatTime(reservation.expires_at)}</dd>
+          </div>
+        )}
         {reservation.payment_reference && (
           <div>
             <dt>Payment ref.</dt>
@@ -96,6 +102,10 @@ export function ReservationCard({ reservation, pitchName, onChange }: Reservatio
           </div>
         )}
       </dl>
+
+      {reservation.status === "EXPIRED" && (
+        <Alert kind="info">This hold expired before it was paid, so the slot was released. Book again to play.</Alert>
+      )}
 
       {message && (
         <Alert kind={message.kind} onDismiss={() => setMessage(null)}>

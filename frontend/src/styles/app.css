@@ -741,6 +741,14 @@ select:focus-visible {
   border-left-color: var(--color-primary-fresh);
 }
 
+.badge--expired {
+  background: var(--color-cancelled-bg);
+  border-color: var(--color-cancelled-border);
+  color: var(--color-cancelled-text);
+  text-decoration: line-through;
+}
+
+.reservation--expired,
 .reservation--cancelled {
   border-left-color: var(--color-cancelled-border);
   background: var(--color-surface-muted);

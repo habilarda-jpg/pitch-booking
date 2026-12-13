@@ -16,6 +16,7 @@ def reservation() -> Reservation:
         start=at(MONDAY, 20),
         hours=1,
         price=Decimal("1300"),
+        created_at=at(MONDAY, 9),
     )
 
 

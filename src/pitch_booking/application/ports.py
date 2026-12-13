@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from datetime import datetime
 from decimal import Decimal
 
 from pitch_booking.domain.events import ReservationEvent
@@ -37,6 +38,11 @@ class ReservationRepository(ABC):
 class PaymentGateway(ABC):
     @abstractmethod
     def charge(self, amount: Decimal, card_number: str, reference: str) -> str: ...
+
+
+class Clock(ABC):
+    @abstractmethod
+    def now(self) -> datetime: ...
 
 
 class ReservationObserver(ABC):

@@ -1,4 +1,4 @@
-export type ReservationStatus = "PENDING" | "CONFIRMED" | "CANCELLED";
+export type ReservationStatus = "PENDING" | "CONFIRMED" | "CANCELLED" | "EXPIRED";
 
 export interface Pitch {
   id: number;
@@ -24,6 +24,8 @@ export interface Reservation {
   price: string;
   status: ReservationStatus;
   payment_reference: string | null;
+  created_at: string;
+  expires_at: string;
 }
 
 export interface NewReservation {

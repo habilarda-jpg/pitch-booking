@@ -5,6 +5,7 @@ import pytest
 
 from pitch_booking.bootstrap import Container, build_container
 from pitch_booking.domain.pitch import Pitch
+from pitch_booking.infrastructure.clock import FixedClock
 
 MONDAY = datetime(2026, 11, 2)
 SATURDAY = datetime(2026, 11, 7)
@@ -14,9 +15,17 @@ def at(day: datetime, hour: int) -> datetime:
     return day.replace(hour=hour)
 
 
+NOW = datetime(2026, 11, 1, 12, 0)
+
+
 @pytest.fixture
-def container() -> Container:
-    return build_container()
+def clock() -> FixedClock:
+    return FixedClock(NOW)
+
+
+@pytest.fixture
+def container(clock: FixedClock) -> Container:
+    return build_container(clock=clock)
 
 
 @pytest.fixture

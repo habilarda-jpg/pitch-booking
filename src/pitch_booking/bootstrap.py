@@ -4,9 +4,11 @@ from decimal import Decimal
 from pitch_booking.application.availability_service import AvailabilityService
 from pitch_booking.application.event_publisher import EventPublisher
 from pitch_booking.application.pitch_service import PitchService
+from pitch_booking.application.ports import Clock
 from pitch_booking.application.reservation_service import ReservationService
 from pitch_booking.domain.factories import ReservationFactory, SlotFactory
 from pitch_booking.domain.pricing import PriceCalculator
+from pitch_booking.infrastructure.clock import SystemClock
 from pitch_booking.infrastructure.fakebank_sdk import FakeBankClient
 from pitch_booking.infrastructure.in_memory_repositories import (
     InMemoryPitchRepository,
@@ -24,9 +26,11 @@ class Container:
     email_notifier: EmailNotifier
     audit_log: AuditLog
     bank: FakeBankClient
+    clock: Clock
 
 
-def build_container(seed: bool = False) -> Container:
+def build_container(seed: bool = False, clock: Clock | None = None) -> Container:
+    clock = clock or SystemClock()
     pitches = InMemoryPitchRepository()
     reservations = InMemoryReservationRepository()
     calculator = PriceCalculator()
@@ -47,11 +51,15 @@ def build_container(seed: bool = False) -> Container:
             ReservationFactory(calculator),
             FakeBankPaymentAdapter(bank),
             publisher,
+            clock,
         ),
-        availability_service=AvailabilityService(pitches, reservations, SlotFactory(calculator)),
+        availability_service=AvailabilityService(
+            pitches, reservations, SlotFactory(calculator), clock
+        ),
         email_notifier=email_notifier,
         audit_log=audit_log,
         bank=bank,
+        clock=clock,
     )
     if seed:
         pitch_service.register_pitch("Kadıköy Arena", owner_id=1, hourly_price=Decimal("1200"))
