@@ -26,4 +26,5 @@ testpaths = ["tests"]
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "radon>=6.0.1",
 ]

@@ -200,3 +200,15 @@ def test_user_can_retry_after_outage(clock):
     container.reservation_service.pay(r.id, CARD)
     assert r.status is ReservationStatus.CONFIRMED
     assert len(gateway.charges) == 1
+
+
+def test_worst_case_latency_when_every_attempt_times_out(fake_time):
+    def hang(request: httpx.Request) -> httpx.Response:
+        fake_time.now += HttpPaymentGateway.TIMEOUT_SECONDS
+        raise httpx.ReadTimeout("timed out")
+
+    client = httpx.Client(base_url="http://payments", transport=httpx.MockTransport(hang))
+    gateway = HttpPaymentGateway(client, sleep=fake_time.sleep, monotonic=fake_time.monotonic)
+    with pytest.raises(PaymentUnavailableError):
+        charge(gateway)
+    assert fake_time.now == pytest.approx(6.6)
