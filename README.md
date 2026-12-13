@@ -25,9 +25,10 @@ their pitches and prices.
 | Customer | Browse pitches |
 | Customer | See the free hourly slots of a pitch for a date, with the price of each slot |
 | Customer | Reserve one or more consecutive hours (reservation starts as *Pending*) |
-| Customer | Pay for a reservation through the separate Payment service (*Pending → Confirmed*) |
+| Customer | Save cards and top up a wallet balance from a saved card (Payment service) |
+| Customer | Pay a reservation from the wallet (*Pending → Confirmed*); too little balance → clear *insufficient balance* message, top up, retry |
 | Customer | An unpaid reservation is held for 15 minutes, then expires and frees the slot (*Pending → Expired*) |
-| Customer | Cancel a reservation (*Pending/Confirmed → Cancelled*, the slot is freed) |
+| Customer | Cancel a reservation (*Pending/Confirmed → Cancelled*, the slot is freed; a paid one is refunded to the wallet) |
 | Customer | See *my reservations* on any device (only their own) |
 | Pitch owner | Register a pitch and change its hourly price (only the owner may), see *my pitches* |
 
@@ -37,7 +38,7 @@ their pitches and prices.
 |---|---|
 | **Consistency: no double booking** | Every reservation is checked against active reservations for overlap on the server (`Reservation.overlaps`, `ReservationService.create_reservation`). The check and the insert run in one transaction that locks the pitch (`UnitOfWork`: `SELECT … FOR UPDATE` in Postgres, a per-pitch lock in memory), backed by a Postgres exclusion constraint. Cancelled and expired reservations release their slot. The UI never decides availability. |
 | **Security: users only act on their own data** | Supabase Auth issues JWTs; the API verifies signature, expiry and audience (`TokenVerifier`). Owner and customer come from the token, never from the request body. Other users' reservations are 404, other owners' prices 403. Tables have Row Level Security with no public policies. |
-| **Correct lifecycle** | The State pattern only allows valid transitions. A cancelled reservation can never be paid, and the card is not charged unless the transition is allowed. |
+| **Correct lifecycle** | The State pattern only allows valid transitions. A cancelled reservation can never be paid, and the wallet is not debited unless the transition is allowed. |
 | **Modifiability** | Hexagonal layers and ports. New tariffs (Strategy), payment providers (Adapter), storage (Repository) or notification channels (Observer) are added as new classes. |
 | **Testability** | The domain and use cases have no framework, vendor or I/O dependencies (enforced by `tests/test_architecture.py`), so pytest runs fast without a server, database or network. Postgres integration tests run only when `TEST_DATABASE_URL` is set. |
 | **Availability of booking during a payment outage** | Payment is a separate service behind a timeout, a retry with a 3 s budget and a circuit breaker. Browsing and booking never call it; paying returns a clear 503 within 3 s and the reservation stays pending (ADR 0003, refactor 002). |
@@ -121,7 +122,7 @@ Deploying to Render and Vercel is described step by step in `docs/deployment.md`
 ### Configuration
 
 All backend configuration is read in one place per service: `Settings` in
-`src/pitch_booking/bootstrap.py` and `store_from_env` in `src/payment_service/app.py`.
+`src/pitch_booking/bootstrap.py` and `PaymentSettings` in `src/payment_service/bootstrap.py`.
 
 | Variable | Service | Effect when unset |
 |---|---|---|
@@ -135,15 +136,36 @@ All backend configuration is read in one place per service: `Settings` in
 | `PAYMENT_FAILURE_RATE`, `PAYMENT_LATENCY_MS` | payment | no injected faults |
 | `VITE_API_URL` | frontend | `http://localhost:8000` |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | frontend | development login screen |
-| `VITE_PAYMENT_URL` | frontend | `http://localhost:8001` for a local API; only used to wake the service |
+| `INTERNAL_SERVICE_TOKEN` | both | `dev-internal-service-token`. Shared secret for Booking → Payment (`X-Internal-Token`); must be the same on both services and is required with `APP_ENV=production` |
+| `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `ALLOWED_ORIGINS` | payment | as for the booking API: the browser calls the payment service directly, so it verifies user tokens and needs CORS too |
+| `VITE_PAYMENT_URL` | frontend | `http://localhost:8001`. **Required when deployed**: the Wallet screens (cards, balance, top-up) call the payment service here |
 
 Real values live in `.env` and `frontend/.env.local`, which git ignores. Only the
 `.env.example` files are committed.
 
-Test cards: `4242 4242 4242 4242` is approved and `4000 0000 0000 0002` is declined.
-Any 16-digit card ending in `0002` is declined. The payment service contract, test cards
-and fault-injection switches (`PAYMENT_FAILURE_RATE`, `PAYMENT_LATENCY_MS`) are in
-[`docs/api/payment-service.md`](docs/api/payment-service.md).
+### Wallet, test cards and the insufficient-balance flow
+
+Paying works from a **wallet balance** (ADR 0005). Save a card under **Wallet**, top up,
+then press **Pay from balance** on a reservation.
+
+| Test card | Save | Top-up |
+|---|---|---|
+| `4242 4242 4242 4242` | saved as `•••• 4242` | approved |
+| `4000 0000 0000 0002` (any 16 digits ending in `0002`) | saved as `•••• 0002` | declined, *Insufficient funds* (402) |
+
+Top-ups are 10–20,000 TL each. Only a bank token and the last four digits are stored.
+
+**Try the insufficient-balance flow** (dev login, no `.env`):
+
+1. Sign in as `ali@example.com`, open **Wallet**, save `4242 4242 4242 4242` and top up 500 TL.
+2. Book a Saturday evening slot on *Kadıköy Arena* for 3 hours (3 × 1,800 TL = 5,400 TL).
+3. In **My reservations** press **Pay … from balance** → *Not enough balance: your
+   balance is ₺500, this booking costs ₺5,400*. The reservation stays pending.
+4. Press **Top up ₺4,900** (prefilled), confirm, then **Pay now** → *Confirmed*.
+5. Cancel it → the full amount comes back as a *Refund* in the wallet's transactions.
+
+The payment service contract and the fault-injection switches (`PAYMENT_FAILURE_RATE`,
+`PAYMENT_LATENCY_MS`) are in [`docs/api/payment-service.md`](docs/api/payment-service.md).
 
 ### API endpoints
 
@@ -156,19 +178,34 @@ and fault-injection switches (`PAYMENT_FAILURE_RATE`, `PAYMENT_LATENCY_MS`) are 
 | PATCH | `/pitches/{id}/price` | bearer, owner | Change the hourly price. Body `{hourly_price}` |
 | POST | `/reservations` | bearer | Create a reservation (status `PENDING`) for the caller. Body `{pitch_id, start, hours}` |
 | GET | `/reservations/{id}` | bearer, own | Reservation details |
-| POST | `/reservations/{id}/pay` | bearer, own | Pay through the payment service, which sets status `CONFIRMED` |
-| POST | `/reservations/{id}/cancel` | bearer, own | Cancel (status `CANCELLED`, slot becomes free again) |
+| POST | `/reservations/{id}/pay` | bearer, own | No body. Debits the caller's wallet through the payment service, status `CONFIRMED`; 402 `INSUFFICIENT_BALANCE` if the balance is too low |
+| POST | `/reservations/{id}/cancel` | bearer, own | Cancel (status `CANCELLED`, slot becomes free again); a `CONFIRMED` one is refunded first |
 | GET | `/me/reservations` | bearer | The caller's reservations |
 | GET | `/me/pitches` | bearer | The caller's pitches |
+
+Payment service, called **directly by the browser** with the same token (full contract in
+`docs/api/payment-service.md`):
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/v1/cards` | Save a card `{card_number, holder_name, expiry_month, expiry_year}`; returns only brand, last 4, `•••• 4242` |
+| GET | `/v1/cards` | The caller's saved cards (masked) |
+| DELETE | `/v1/cards/{card_id}` | Remove one of the caller's cards |
+| GET | `/v1/wallet` | `{balance_kurus, entries}` (20 most recent ledger entries) |
+| POST | `/v1/wallet/top-ups` | `Idempotency-Key` + `{card_id, amount_kurus}`; 402 `DECLINED` for the declined test card |
+
+`POST /v1/payments` and `POST /v1/refunds` are internal (Booking only, `X-Internal-Token`).
 
 *bearer* = `Authorization: Bearer <token>`: a Supabase access token, or `dev:<email>` in
 development mode. The user id and e-mail come only from the verified token; `owner_id`
 and `customer_email` are not accepted in request bodies any more.
 
 Errors return `{"detail": "..."}` with 400 (invalid input), 401 (missing, invalid or
-expired token), 402 (payment declined), 403 (not the pitch owner), 404 (not found, or a
+expired token), 402 (`{"code": "INSUFFICIENT_BALANCE", "balance", "required"}` or payment
+rejected), 403 (not the pitch owner), 404 (not found, or a
 reservation of another user), 409 (slot taken / invalid state transition / hold expired)
-or 503 (payment service temporarily unavailable; the reservation stays `PENDING`).
+or 503 (payment service temporarily unavailable; a reservation being paid stays `PENDING`,
+one being cancelled stays `CONFIRMED`).
 The frontend shows the `detail` text to the user and sends the user back to sign-in on 401.
 
 ## How to test
@@ -189,9 +226,11 @@ uv run python -m pytest
 | `tests/test_storage.py` | Overlap check and insert run inside the pitch transaction; 12 concurrent bookings → exactly one; adapter selection from `DATABASE_URL` / `PAYMENT_DATABASE_URL`; seeding only in memory |
 | `tests/test_postgres.py` | **Skipped unless `TEST_DATABASE_URL` is set.** Postgres repositories and payment store round trips, lazy expiry written back, concurrent double booking across two pools, exclusion constraint, RLS on with no policies |
 | `tests/test_deployment_config.py` | `render.yaml` (free plan, health checks, `APP_ENV=production`, secrets `sync: false`), `vercel.json`, empty secrets in `.env.example`, `/health` |
-| `tests/test_payment_service.py` | Payment API contract: 201 / 402 / 409 / 422 / 404, idempotent replay, health, card data not stored, fault injection |
-| `tests/test_http_payment_gateway.py` | Booking → Payment over real HTTP semantics (TestClient and `MockTransport`): kuruş, idempotency key, decline mapping, env URL |
-| `tests/test_payment_resilience.py` | Timeout/5xx/connection mapping, retry with backoff, no retry on 402, 3 s budget, breaker open / half-open / close, 503 with reservation still pending, decorator composition |
+| `tests/test_payment_service.py` | Cards: masking, no card number stored or echoed (also in 422), ownership 404, auth 401. Wallet: top-up OK / declined / idempotent / limits, payment debit, `INSUFFICIENT_BALANCE` 402 with both amounts, idempotent debit, 10 concurrent debits never go negative, refunds once, ledger sum = balance, internal token required, fault injection, CORS |
+| `tests/test_payment_config.py` | Payment settings, production guard (database, Supabase, service token), dev user ids equal Booking's, Supabase tokens verified by the payment service itself |
+| `tests/test_payment_postgres.py` | **Skipped unless `TEST_DATABASE_URL` is set.** Cards without card numbers, ledger round trip and cached balance = entry sum, concurrent debits across two pools, immutable entries, `CHECK` against negative balance |
+| `tests/test_http_payment_gateway.py` | Booking → Payment over real HTTP semantics against the real payment app: wallet debit in kuruş, idempotency key, service token, insufficient balance in TL, refund, pay + cancel end to end, env URL |
+| `tests/test_payment_resilience.py` | Timeout/5xx/connection mapping, retry with backoff, no retry on 402 (incl. insufficient balance), refunds through the same chain, 3 s budget, breaker open / half-open / close, 503 with reservation still pending, decorator composition |
 | `tests/test_architecture.py` | Dependency rule: domain and application import no outer layer, no framework and no vendor library (`jwt`, `psycopg`, `supabase`) and contain no SQL; vendor libraries only in `infrastructure/`; each service's SQL names only its own schema; controllers import no domain or infrastructure; `@supabase/` only in `frontend/src/models/` |
 
 Tests use fakes instead of real time and network: `FixedClock` for hold expiry,
@@ -251,30 +290,35 @@ src/pitch_booking/
 │   └── app.py             FastAPI app, error → status mapping, CORS from settings
 └── bootstrap.py       composition root: Settings from env, picks adapters, wires everything
 src/payment_service/   separate Payment service (FastAPI, port 8001)
-├── domain/            Payment, ChargeRequest, FakeBank, errors
-├── application/       PaymentProcessor (idempotency), PaymentStore port
-├── infrastructure/    in-memory and Postgres stores, fault injection
-├── controllers/       payment_controller.py, health_controller.py
+├── domain/            Card, Wallet + LedgerEntry (limits, balance rules), FakeBank (tokenize, charge), errors
+├── application/       CardService, WalletService (per-user lock, idempotency), ports
+├── infrastructure/    in-memory and Postgres card/ledger stores, Supabase + dev token verifiers,
+│                      clock, fault injection
+├── controllers/       card, wallet, payment (internal), health; dependencies (user token, service token)
 ├── views/             payment view models
-└── app.py             store_from_env (PAYMENT_DATABASE_URL, production guard)
+├── bootstrap.py       PaymentSettings from env, production guard, wiring
+└── app.py             FastAPI app, error mapping, CORS, validation errors without input values
 frontend/              separate React client, MVC (talks to the API over HTTP only)
 ├── index.html, vercel.json, .env.example
 └── src/
     ├── models/            types.ts, config.ts (VITE_ env), http.ts (bearer token, 401),
     │                      pitchModel.ts, reservationModel.ts, auth.ts (AuthProvider + store),
-    │                      supabaseAuth.ts, devAuth.ts, serverStatus.ts (wake-up), time.ts
+    │                      supabaseAuth.ts, devAuth.ts, serverStatus.ts (wake-up), time.ts,
+    │                      walletModel.ts + walletStore.ts (payment service), money.ts
     ├── controllers/       hooks: useAuth, useLoginForm, usePitches, useSlots, useBooking,
     │                      useReservations, useReservationActions, useMyPitches, useHoldTimer,
-    │                      useRoute, useServerWake
+    │                      useRoute, useServerWake, useWallet, useCards, useTopUp
     ├── views/             App.tsx, pages/ (PitchList, PitchDetail, MyReservations, MyPitches,
-    │                      Login, NotFound), components/ (NavBar with account menu, WakeBanner,
+    │                      Wallet, Login, NotFound), components/ (NavBar with account menu and
+    │                      balance, WakeBanner, TopUpForm, CardsPanel, TransactionList,
     │                      SlotBoard, BookingPanel, ReservationTicket, HoldTimer,
     │                      PaymentUnavailable, StatusBadge, …), format.ts; presentation only
     └── styles/            theme.css (all colour/type variables), app.css
-db/migrations/         0001_booking_schema.sql, 0002_payment_schema.sql (paste into Supabase)
+db/migrations/         0001_booking_schema.sql, 0002_payment_schema.sql, 0003_payment_wallet.sql
+                       (paste into Supabase in order)
 render.yaml            Render Blueprint: two free web services
 .env.example           backend variables (copy to .env, never commit .env)
-tests/                 pytest suites (see the table above), fakes.py
+tests/                 pytest suites (see the table above), fakes.py, payment_support.py
 docs/
 ├── domain-model.md                        M6: aggregates, bounded contexts, context map, glossary
 ├── api/payment-service.md                 M7: Payment service contract (v1)
@@ -282,6 +326,7 @@ docs/
 ├── adr/0002-extract-payment-service.md    M7/M9: split along the Payment context
 ├── adr/0003-payment-resilience.md         M8: timeout, retry, circuit breaker
 ├── adr/0004-supabase-persistence-and-auth.md  Supabase behind ports, Identity, RLS, hosting
+├── adr/0005-wallet-ledger-and-card-tokenization.md  cards, wallet ledger, atomic debit, service token
 ├── deployment.md                          Supabase, Render, Vercel step by step + live checklist
 ├── refactors/001-split-reservation-service.md   M2: SOLID refactor
 ├── refactors/002-resilience-decorators.md       M10: scenario, evaluation, refactor
@@ -336,10 +381,23 @@ reports/
 | 3 | **Postgres adapters** behind the existing ports, schema per service | `infrastructure/postgres_*.py`, `payment_service/infrastructure/postgres_store.py` | *Postgres repositories behind the existing ports* |
 | 4 | **Migrations** with **RLS** and no public policies | `db/migrations/` | same |
 | 5 | **Concurrency-safe overlap check** (`UnitOfWork`, `FOR UPDATE`, exclusion constraint) | `application/reservation_service.py`, `infrastructure/postgres_repositories.py`, `tests/test_storage.py`, `tests/test_postgres.py` | same |
-| 6 | **Offline fallback**: in-memory + dev login without configuration; production guard | `bootstrap.py`, `payment_service/app.py`, `tests/conftest.py` | all |
+| 6 | **Offline fallback**: in-memory + dev login without configuration; production guard | `bootstrap.py`, `payment_service/bootstrap.py`, `tests/conftest.py` | all |
 | 7 | Frontend login, server-side reservations, *My pitches*, Vercel config | `frontend/src/`, `frontend/vercel.json` | *Frontend: login with Supabase Auth, …* |
 | 8 | Render Blueprint, `/health`, cold-start banner | `render.yaml`, `docs/deployment.md` §4 | *Deploy: Render blueprint …* |
 | 9 | ADR, deployment guide, diagrams, report | `docs/adr/0004-…`, `docs/deployment.md`, `reports/` | *Docs: ADR 0004, …* |
+
+## Wallet checklist
+
+| # | Requirement | Where it lives | Commit |
+|---|---|---|---|
+| 1 | **Saved cards (tokenization)**: only token, brand, last 4, expiry; never the number | `payment_service/domain/{card,bank}.py`, `card_controller.py`, `tests/test_payment_service.py`, architecture test | *Payment: saved cards and wallet ledger* |
+| 2 | **Wallet ledger**: immutable `TOP_UP` / `PAYMENT` / `REFUND` entries, balance = sum | `payment_service/domain/wallet.py`, `db/migrations/0003_payment_wallet.sql` | same |
+| 3 | **Atomic, idempotent debit** (per-user lock / `FOR UPDATE` + `CHECK`) | `application/wallet_service.py`, `infrastructure/{in_memory,postgres}_store.py`, concurrency tests | same |
+| 4 | **Payment-side auth**: own `TokenVerifier`, `X-Internal-Token` for Booking, CORS | `payment_service/bootstrap.py`, `controllers/dependencies.py`, `render.yaml` | same |
+| 5 | **Insufficient balance** → 402 with both amounts, reservation stays `PENDING` | `pitch_booking/domain/errors.py`, `http_payment_gateway.py`, `api/app.py`, `tests/test_api.py` | *Booking: pay from wallet, refund on cancel, …* |
+| 6 | **Refund on cancel** through the resilient gateway; 503 keeps `CONFIRMED` | `application/reservation_service.py`, decorators, `tests/test_reservation_service.py` | same |
+| 7 | Wallet page, *Pay from balance*, inline top-up of the missing amount, nav balance | `frontend/src/` | *Frontend: cards, wallet and top-up* |
+| 8 | ADR, contract, domain model, diagrams, report | `docs/adr/0005-…`, `docs/api/payment-service.md`, `reports/` | *Docs: wallet design, ADR 0005, …* |
 
 ## Design patterns at a glance
 
@@ -347,10 +405,12 @@ reports/
   the e-mail, whole-hour start, 1–3 hours and opening hours, and prices the booking.
   `SlotFactory` generates a day's hourly slots with prices.
 - **Adapter:** the Payment service has its own API (`POST /v1/payments`, kuruş,
-  `Idempotency-Key`, `402 DECLINED`). `HttpPaymentGateway` converts it to our
-  `PaymentGateway.charge(amount, card, reference) -> payment_id` and turns a decline into
-  `PaymentDeclinedError`. (In Sprint A the same port was implemented by
+  `Idempotency-Key`, `X-Internal-Token`, `402 INSUFFICIENT_BALANCE`). `HttpPaymentGateway`
+  converts it to our `PaymentGateway.pay/refund(user_id, amount, reference) -> entry_id`
+  and turns a short balance into `InsufficientBalanceError` (TL amounts). (In Sprint A the same port was implemented by
   `FakeBankPaymentAdapter` around an in-process fake SDK.)
+- **Ledger (Payment):** the wallet balance is never stored as a mutable number only; it is
+  the sum of immutable `LedgerEntry`s, written under one lock per wallet (ADR 0005).
 - **Repository:** use cases depend on `PitchRepository` / `ReservationRepository`. The
   in-memory implementations are the default; `PostgresPitchRepository` and
   `PostgresReservationRepository` implement the same ports with plain SQL when
@@ -404,7 +464,14 @@ Barlow Condensed for display type and tabular numerals for every time and price.
   the app loads.
 - **My reservations:** loaded from `GET /me/reservations` (no more localStorage list), ticket-style cards with a date stub, status badges (Pending payment,
   Confirmed, Cancelled, Expired), a live hold countdown and progress bar with the
-  deadline, the pay form, and a two-step cancel.
+  deadline, a one-click *Pay from balance* button showing the current balance, and a
+  two-step cancel (paid reservations are refunded). On *insufficient balance* a warning
+  states both amounts and offers *Top up ₺X* with the missing amount; the top-up form
+  opens inside the ticket and is followed by *Pay now*.
+- **Wallet:** the balance on a dark scoreboard panel, a top-up form (saved card, amount,
+  quick amounts), recent transactions (+ top-ups and refunds, − payments), and saved cards
+  (masked, brand, expiry, remove) with an add-card form that uses `cc-number`,
+  `cc-name` and expiry autocomplete. The nav bar shows the balance next to *Wallet*.
 - **Payment outage (503):** a dedicated panel says nothing was charged and the slot is
   still held until the deadline, with a "Try payment again" button.
 - **Accessibility:** labelled inputs, native radio inputs for duration, `aria-pressed` on

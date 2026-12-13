@@ -34,8 +34,13 @@ ignored, only the `.env.example` files are committed.
    and click **Run**. Expected result: *Success. No rows returned*.
 3. New query, paste [`db/migrations/0002_payment_schema.sql`](../db/migrations/0002_payment_schema.sql),
    **Run**.
-4. Check in **Table Editor**: the schema drop-down now has `booking` (tables `pitches`,
-   `reservations`) and `payment` (table `payments`), each marked *RLS enabled*. Supabase's
+4. New query, paste [`db/migrations/0003_payment_wallet.sql`](../db/migrations/0003_payment_wallet.sql),
+   **Run**. It replaces the old card-charge table `payment.payments` with the wallet:
+   `payment.cards`, `payment.wallets` and `payment.wallet_entries` (ADR 0005). It drops
+   `payment.payments`, so any rows there are deleted.
+5. Check in **Table Editor**: the schema drop-down now has `booking` (tables `pitches`,
+   `reservations`) and `payment` (tables `cards`, `wallets`, `wallet_entries`), each
+   marked *RLS enabled*. Supabase's
    advisor may say *"RLS enabled, no policies"*: that is intended. Only the services'
    server-side connection may read these tables; the browser's anon key may not.
 
@@ -85,7 +90,8 @@ create policy booking_service_all on booking.pitches for all to booking_service 
 create policy booking_service_all on booking.reservations for all to booking_service using (true) with check (true);
 ```
 
-Repeat with `payment_service` for schema `payment` and table `payment.payments`. These
+Repeat with `payment_service` for schema `payment` and the tables `payment.cards`,
+`payment.wallets` and `payment.wallet_entries`. These
 policies apply to the service role only, so the browser's anon key still has no access.
 This hardening is not covered by the automated tests.
 
@@ -104,8 +110,12 @@ Copy-Item .env.example .env
 | `PAYMENT_DATABASE_URL` | same string | in-memory payment store |
 | `SUPABASE_URL` | project URL | development login (`dev:<email>` tokens) |
 | `SUPABASE_JWT_SECRET` | legacy JWT secret, only if your project uses it | tokens verified with the project's public keys (JWKS) |
-| `ALLOWED_ORIGINS` | comma-separated, e.g. `http://localhost:5173` | `http://localhost:5173` and `http://127.0.0.1:5173` |
+| `ALLOWED_ORIGINS` | comma-separated, e.g. `http://localhost:5173` (read by **both** services) | `http://localhost:5173` and `http://127.0.0.1:5173` |
 | `PAYMENT_SERVICE_URL` | `http://localhost:8001` | `http://localhost:8001` |
+| `INTERNAL_SERVICE_TOKEN` | a long random string, the same for both services. Generate one with `uv run python -c "import secrets; print(secrets.token_urlsafe(32))"` | `dev-internal-service-token` (both services agree on it) |
+
+`SUPABASE_URL` and `SUPABASE_JWT_SECRET` are read by **both** services: the browser calls
+the payment service directly for cards and the wallet, and it verifies the same tokens.
 
 Frontend (`frontend/.env.local`, start from `frontend/.env.example`):
 
@@ -114,7 +124,7 @@ Frontend (`frontend/.env.local`, start from `frontend/.env.example`):
 | `VITE_API_URL` | `http://localhost:8000` | `http://localhost:8000` |
 | `VITE_SUPABASE_URL` | project URL | development login screen (no password) |
 | `VITE_SUPABASE_ANON_KEY` | publishable / anon key | development login screen |
-| `VITE_PAYMENT_URL` | payment service URL, only used to wake it up | `http://localhost:8001` when the API is local, otherwise not pinged |
+| `VITE_PAYMENT_URL` | payment service URL. **Required when deployed**: the Wallet screens (cards, balance, top-up) call it | `http://localhost:8001` |
 
 Both Supabase variables must be set on **both** sides, or on neither. A frontend with
 Supabase login and an API in dev-login mode (or the other way round) rejects every
@@ -131,9 +141,10 @@ cd frontend; npm run dev
 ```
 
 Open <http://localhost:5173>, choose **Create an account**, confirm the e-mail if
-required, sign in, register a pitch under *My pitches*, book it and pay. In the Supabase
-**Table Editor** you can watch the rows appear in `booking.pitches`,
-`booking.reservations` and `payment.payments`.
+required, sign in, register a pitch under *My pitches*, save a card and top up under
+*Wallet*, then book and pay from the balance. In the Supabase **Table Editor** you can
+watch the rows appear in `booking.pitches`, `booking.reservations`, `payment.cards`,
+`payment.wallets` and `payment.wallet_entries`.
 
 ## 4. Render: the two FastAPI services
 
@@ -154,8 +165,9 @@ from re-installing anything when a sleeping service wakes up. Python is pinned w
 The blueprint also sets, for both services:
 
 - `APP_ENV=production`. In this mode the booking API **refuses to start** without
-  `DATABASE_URL` and `SUPABASE_URL`, and the payment service refuses to start without
-  `PAYMENT_DATABASE_URL`. In-memory storage and the development login are only allowed
+  `DATABASE_URL`, `SUPABASE_URL` and `INTERNAL_SERVICE_TOKEN`, and the payment service
+  refuses to start without `PAYMENT_DATABASE_URL`, `SUPABASE_URL` and
+  `INTERNAL_SERVICE_TOKEN`. In-memory storage and the development login are only allowed
   locally, because Render wipes a free service's memory and disk every time it sleeps or
   restarts.
 - `TZ=Europe/Istanbul`, so that the server's clock (used for the 15-minute hold and
@@ -179,7 +191,12 @@ The blueprint also sets, for both services:
    | `pitch-booking-api` | `SUPABASE_JWT_SECRET` | Only if your project still uses the **legacy JWT secret**; leave empty when it uses JWT signing keys (the API then verifies tokens with the public keys from `SUPABASE_URL`) |
    | `pitch-booking-api` | `ALLOWED_ORIGINS` | Your Vercel URL, e.g. `https://pitch-booking.vercel.app`. If you don't have it yet, enter `http://localhost:5173` and change it later |
    | `pitch-booking-api` | `PAYMENT_SERVICE_URL` | `https://pitch-payment-service.onrender.com` (check the exact URL after the first deploy) |
+   | `pitch-booking-api` | `INTERNAL_SERVICE_TOKEN` | A long random secret (see section 2). **The same value** as on the payment service |
    | `pitch-payment-service` | `PAYMENT_DATABASE_URL` | The same Supabase session pooler string. The service only touches the `payment` schema |
+   | `pitch-payment-service` | `SUPABASE_URL` | Same as the API: the payment service verifies the browser's tokens itself |
+   | `pitch-payment-service` | `SUPABASE_JWT_SECRET` | Same as the API (legacy secret only, otherwise empty) |
+   | `pitch-payment-service` | `ALLOWED_ORIGINS` | Same as the API (the Vercel URL): the browser calls `/v1/cards` and `/v1/wallet` directly |
+   | `pitch-payment-service` | `INTERNAL_SERVICE_TOKEN` | **The same value** as on the API. If they differ, every *Pay* returns 503 |
 
 4. Click **Apply**. The first build takes a few minutes. When both services are *Live*,
    open each service and copy its `onrender.com` URL from the top of the page. Render
@@ -192,8 +209,8 @@ The blueprint also sets, for both services:
    `https://<payment>.onrender.com/health` must answer `{"status":"ok"}`. The API's
    interactive docs are at `https://<api>.onrender.com/docs`.
 7. Copy the API URL into Vercel's `VITE_API_URL` and the payment URL into
-   `VITE_PAYMENT_URL` (section 5), and put the final Vercel URL into the API's
-   `ALLOWED_ORIGINS` (section 6).
+   `VITE_PAYMENT_URL` (section 5), and put the final Vercel URL into `ALLOWED_ORIGINS` of
+   **both** services (section 6).
 
 If a deploy fails with *"APP_ENV=production requires …"*, a secret is missing: the
 log line names it. Add it under **Environment** and redeploy.
@@ -248,7 +265,8 @@ Row Level Security makes it useless for reading our tables.
    `https://pitch-booking.vercel.app` (your exact URL: scheme, no path, no trailing
    slash). Add more origins comma-separated, e.g.
    `https://pitch-booking.vercel.app,http://localhost:5173`. **Save, rebuild and
-   deploy**.
+   deploy**. Do the same on `pitch-payment-service`, because the Wallet page calls it
+   from the browser.
 2. Supabase → **Authentication → URL Configuration**: Site URL = the Vercel URL, and the
    Vercel URL with `/**` in *Redirect URLs*.
 
@@ -271,17 +289,25 @@ Open the Vercel URL in a private window and tick these off:
       shows on the pitch list.
 - [ ] Book a free hour on that pitch: *Slot held for 15 minutes*, and the slot turns
       unavailable.
-- [ ] *My reservations*: pay with `4242 4242 4242 4242` → **Confirmed**.
-- [ ] Book another hour and pay with `4000 0000 0000 0002` → *Payment declined*, still
-      pending.
+- [ ] *Wallet*: save `4242 4242 4242 4242` → shown as `VISA •••• 4242`; top up 500 TL →
+      the balance shows ₺500 (also in the nav bar) and a *Top-up* transaction appears.
+- [ ] Save `4000 0000 0000 0002` and top up from it → *Insufficient funds* (402), the
+      balance is unchanged.
+- [ ] Book a 1-hour weekday slot that costs less than the balance, then in
+      *My reservations* press **Pay … from balance** → **Confirmed**, the balance drops.
+- [ ] Book something that costs more than the balance → *Not enough balance: your balance
+      is ₺X, this booking costs ₺Y*, still pending. **Top up** (prefilled with the missing
+      amount) → **Pay now** → **Confirmed**.
+- [ ] Cancel that paid reservation → *refunded*; the wallet shows a *Refund* transaction.
 - [ ] Sign in as a second user in another browser: your reservations are not listed, and
       opening `https://<api>.onrender.com/docs` and calling
       `PATCH /pitches/{id}/price` with the second user's token on the first user's pitch
       returns **403**.
 - [ ] Sign out, then open *My reservations*: the sign-in form appears.
-- [ ] Supabase Table Editor shows the rows in `booking.pitches`, `booking.reservations`
-      and `payment.payments`. In `payment.payments` only the last four card digits are
-      stored.
+- [ ] Supabase Table Editor shows the rows in `booking.pitches`, `booking.reservations`,
+      `payment.cards`, `payment.wallets` and `payment.wallet_entries`. `payment.cards`
+      holds only a token, brand, last four digits and expiry, never a card number, and
+      `payment.wallets.balance_kurus` equals the sum of that user's entries.
 - [ ] Optional M8 demo: suspend `pitch-payment-service` in Render (**Settings → Suspend**),
       press *Pay* → *"Payments are temporarily unavailable"* (503), reservation stays
       pending; resume the service and press *Try payment again*.
@@ -289,8 +315,10 @@ Open the Vercel URL in a private window and tick these off:
 
 ## 8. Postgres integration tests
 
-`tests/test_postgres.py` runs the repositories, the payment store, the concurrent
-double-booking race and the RLS check against a real database. It is skipped unless
+`tests/test_postgres.py` (booking repositories, concurrent double-booking race, RLS
+check on all tables) and `tests/test_payment_postgres.py` (cards without card numbers,
+ledger and cached balance, concurrent wallet debits across two pools, immutable entries)
+run against a real database. It is skipped unless
 `TEST_DATABASE_URL` is set. **The tests truncate the `booking` and `payment` tables**,
 so point them at a throwaway database (a local Postgres, or a second free Supabase
 project), never at the one behind the live site:
@@ -302,3 +330,32 @@ Remove-Item Env:TEST_DATABASE_URL
 ```
 
 The fixture applies `db/migrations/*.sql` before the tests run.
+
+## 9. What you have to do by hand, in order
+
+Nothing below can be done from the repository. Secrets go into the dashboards, never into git.
+
+1. **Supabase:** create the project (1.1). In the SQL editor run, in this order,
+   `0001_booking_schema.sql`, `0002_payment_schema.sql` and **`0003_payment_wallet.sql`**
+   (1.2). Collect the project URL, the publishable/anon key, the session-pooler connection
+   string with `?sslmode=require`, and the legacy JWT secret only if your project uses one
+   (1.3). Set the auth redirect URLs (1.4).
+2. **Generate `INTERNAL_SERVICE_TOKEN`** once (section 2). Put the same value into your
+   local `.env` (used by both services when you run them with `--env-file .env`) and into
+   both Render services in the next step.
+3. **Render:** New → Blueprint → this repository, branch `feat/supabase-auth` (4.1). Fill in
+   `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `ALLOWED_ORIGINS`,
+   `PAYMENT_SERVICE_URL` and `INTERNAL_SERVICE_TOKEN` on `pitch-booking-api`, and
+   `PAYMENT_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `ALLOWED_ORIGINS` and
+   **`INTERNAL_SERVICE_TOKEN` (same value)** on `pitch-payment-service`. After the first
+   deploy, correct `PAYMENT_SERVICE_URL` if Render added a suffix.
+4. **Vercel:** import the repository with Root Directory `frontend`, set `VITE_API_URL`,
+   **`VITE_PAYMENT_URL`** (required for the Wallet page), `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_ANON_KEY`, set the Production Branch to `feat/supabase-auth`, deploy (5).
+5. **CORS and auth URLs:** put the final Vercel URL into `ALLOWED_ORIGINS` of **both**
+   Render services and into Supabase's Site URL / Redirect URLs (6).
+6. **Diagrams:** open `reports/figures/c4-context.drawio` and
+   `reports/figures/c4-container.drawio` in draw.io and **re-export both PNGs** over
+   `c4-context.png` and `c4-container.png` (the source changed for the wallet: frontend →
+   payment service arrow, service token, new payment tables).
+7. Walk through the live checklist (7).

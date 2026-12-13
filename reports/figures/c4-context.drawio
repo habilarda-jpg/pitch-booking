@@ -19,7 +19,7 @@
         <mxCell id="auth" value="&lt;b&gt;Supabase Auth&lt;/b&gt;&lt;br&gt;[Software System, external, managed]&lt;br&gt;&lt;br&gt;Identity context: user accounts, e-mail + password sign-up and sign-in, sessions; issues signed JWT access tokens." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="1010" y="70" width="300" height="120" as="geometry" />
         </mxCell>
-        <mxCell id="payment" value="&lt;b&gt;Payment Service&lt;/b&gt;&lt;br&gt;[Software System, separately deployed on Render]&lt;br&gt;&lt;br&gt;Charges cards (simulated bank), idempotent payments, owns card data." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="payment" value="&lt;b&gt;Payment Service&lt;/b&gt;&lt;br&gt;[Software System, separately deployed on Render]&lt;br&gt;&lt;br&gt;Saved cards (tokenized, simulated bank), wallet ledger: top-ups, payments, refunds; owns card data and balances." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="1010" y="240" width="300" height="120" as="geometry" />
         </mxCell>
         <mxCell id="postgres" value="&lt;b&gt;Supabase Postgres&lt;/b&gt;&lt;br&gt;[Software System, external, managed database]&lt;br&gt;&lt;br&gt;Schema &lt;i&gt;booking&lt;/i&gt; (Booking API only) and schema &lt;i&gt;payment&lt;/i&gt; (Payment Service only); Row Level Security on, no public access." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
@@ -44,8 +44,18 @@
         <mxCell id="e9" value="Verifies access tokens&lt;br&gt;[JWT signature via JWKS / secret]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=0.75;exitY=0;exitDx=0;exitDy=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" edge="1" parent="1" source="booking" target="auth">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e3" value="Charges the card&lt;br&gt;[HTTP/JSON, POST /v1/payments,&lt;br&gt;Idempotency-Key]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.3;exitDx=0;exitDy=0;" edge="1" parent="1" source="booking" target="payment">
+        <mxCell id="e3" value="Pays from the wallet, refunds&lt;br&gt;[HTTP/JSON, service token,&lt;br&gt;Idempotency-Key]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.3;exitDx=0;exitDy=0;" edge="1" parent="1" source="booking" target="payment">
           <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" value="Saves cards, tops up the wallet&lt;br&gt;[HTTPS, through the web client]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;dashed=0;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryX=0;entryY=0.3;entryDx=0;entryDy=0;" edge="1" parent="1" source="customer" target="payment">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="420" y="210" />
+              <mxPoint x="420" y="226" />
+              <mxPoint x="920" y="226" />
+              <mxPoint x="920" y="276" />
+            </Array>
+          </mxGeometry>
         </mxCell>
         <mxCell id="e10" value="Stores pitches, reservations&lt;br&gt;[SQL over TLS, schema booking]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryX=0;entryY=0.4;entryDx=0;entryDy=0;" edge="1" parent="1" source="booking" target="postgres">
           <mxGeometry relative="1" as="geometry" />

@@ -16,7 +16,7 @@
         <mxCell id="boundary" value="Pitch Booking System [Software System]" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
           <mxGeometry x="200" y="100" width="880" height="500" as="geometry" />
         </mxCell>
-        <mxCell id="spa" value="&lt;b&gt;Web client (SPA)&lt;/b&gt;&lt;br&gt;[Container: React 19, TypeScript, Vite; static site on Vercel, :5173 locally]&lt;br&gt;&lt;br&gt;MVC client. models/: HTTP calls with the bearer token, auth model (Supabase via supabase-js, or dev login), cold-start tracker. controllers/: hooks (useAuth, useBooking, …). views/: sign-in, pitches, slots, My reservations, My pitches, waking-up banner." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="spa" value="&lt;b&gt;Web client (SPA)&lt;/b&gt;&lt;br&gt;[Container: React 19, TypeScript, Vite; static site on Vercel, :5173 locally]&lt;br&gt;&lt;br&gt;MVC client. models/: HTTP calls to both APIs with the bearer token, auth model (Supabase via supabase-js, or dev login), cold-start tracker. controllers/: hooks (useAuth, useBooking, …). views/: sign-in, pitches, slots, My reservations (pay from balance), My pitches, Wallet (cards, top-up, transactions), waking-up banner." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="240" y="150" width="290" height="230" as="geometry" />
         </mxCell>
         <mxCell id="api" value="&lt;b&gt;Booking API&lt;/b&gt;&lt;br&gt;[Container: Python 3.12, FastAPI, Uvicorn; Render free web service, :8000 locally]&lt;br&gt;&lt;br&gt;MVC delivery: controllers/ (pitch, reservation, me, health) + views/. CurrentUser dependency reads Authorization: Bearer → TokenVerifier port.&lt;br&gt;Model = hexagon: application/ use cases + ports, domain/ (Reservation aggregate, State, Strategy, Factory).&lt;br&gt;infrastructure/: SupabaseTokenVerifier / DevTokenVerifier, Postgres or in-memory repositories, UnitOfWork (pitch row lock), payment chain CircuitBreaker → Retry (3 s) → HTTP (1 s)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
@@ -28,7 +28,7 @@
         <mxCell id="payboundary" value="Payment Service [Software System, separate deployment on Render]" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
           <mxGeometry x="1200" y="100" width="400" height="360" as="geometry" />
         </mxCell>
-        <mxCell id="payapi" value="&lt;b&gt;Payment API&lt;/b&gt;&lt;br&gt;[Container: Python 3.12, FastAPI, Uvicorn; Render free web service, :8001 locally]&lt;br&gt;&lt;br&gt;controllers/ + views/ (MVC), PaymentProcessor (idempotency), FakeBank (approve / decline), PostgresPaymentStore or in-memory store, fault injection (PAYMENT_FAILURE_RATE, PAYMENT_LATENCY_MS)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="payapi" value="&lt;b&gt;Payment API&lt;/b&gt;&lt;br&gt;[Container: Python 3.12, FastAPI, Uvicorn; Render free web service, :8001 locally]&lt;br&gt;&lt;br&gt;controllers/ + views/ (MVC). CardService (tokenize via FakeBank, store token + last 4), WalletService (ledger: top-up, payment, refund; per-user lock, idempotency). Own TokenVerifier for user tokens; X-Internal-Token for Booking. Postgres or in-memory store; fault injection on internal calls." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="1240" y="150" width="320" height="220" as="geometry" />
         </mxCell>
         <mxCell id="supaboundary" value="Supabase [external, managed: Identity context + database]" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
@@ -40,7 +40,7 @@
         <mxCell id="bookingdb" value="&lt;b&gt;Schema booking&lt;/b&gt;&lt;br&gt;[Postgres, owned by Booking API]&lt;br&gt;pitches (owner_id = user id), reservations (customer_id, status, created_at, expires_at; exclusion constraint against overlap)&lt;br&gt;RLS on, no policies" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="720" y="700" width="300" height="170" as="geometry" />
         </mxCell>
-        <mxCell id="paymentdb" value="&lt;b&gt;Schema payment&lt;/b&gt;&lt;br&gt;[Postgres, owned by Payment Service]&lt;br&gt;payments (unique idempotency key, card last 4 + fingerprint only)&lt;br&gt;RLS on, no policies" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=11;" vertex="1" parent="1">
+        <mxCell id="paymentdb" value="&lt;b&gt;Schema payment&lt;/b&gt;&lt;br&gt;[Postgres, owned by Payment Service]&lt;br&gt;cards (token, brand, last 4; no card number), wallets (balance ≥ 0, row lock), wallet_entries (immutable ledger, unique user + idempotency key)&lt;br&gt;RLS on, no policies" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="1260" y="700" width="280" height="170" as="geometry" />
         </mxCell>
         <mxCell id="e1" value="Uses&lt;br&gt;[HTTPS, browser]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0;entryY=0.35;entryDx=0;entryDy=0;" edge="1" parent="1" source="customer" target="spa">
@@ -68,8 +68,16 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e5" value="Charges card&lt;br&gt;[HTTP/JSON: POST /v1/payments,&lt;br&gt;Idempotency-Key: reservation-{id}]&lt;br&gt;timeout 1 s · retry ×3 · 3 s budget&lt;br&gt;· circuit breaker (3 failures, 30 s)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="api" target="payapi">
+        <mxCell id="e5" value="Pays from wallet / refunds&lt;br&gt;[HTTP/JSON: POST /v1/payments, /v1/refunds;&lt;br&gt;X-Internal-Token, user_id, Idempotency-Key]&lt;br&gt;timeout 1 s · retry ×3 · 3 s budget&lt;br&gt;· circuit breaker (3 failures, 30 s)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="api" target="payapi">
           <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" value="Saves cards, reads wallet, tops up&lt;br&gt;[HTTP/JSON with Bearer token, CORS:&lt;br&gt;/v1/cards, /v1/wallet, /v1/wallet/top-ups]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="spa" target="payapi">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="385" y="75" />
+              <mxPoint x="1400" y="75" />
+            </Array>
+          </mxGeometry>
         </mxCell>
         <mxCell id="e6" value="SQL over TLS&lt;br&gt;[psycopg pool 1–2]" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="payapi" target="paymentdb">
           <mxGeometry relative="1" as="geometry" />
